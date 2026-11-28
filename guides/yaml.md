@@ -126,11 +126,11 @@ $ make bench-yaml
 YAML             openrtb (1.3K)       esad (1.3K)         small (0.1K)
                 decode   encode     decode   encode     decode   encode
 -------------------------------------------------------------------------
-glazer             8.8      2.7        6.1      2.1        0.9      0.4
-yaml_rustler      44.3      n/a       26.8      n/a        4.2      n/a
-fast_yaml         63.1     22.1       35.4     13.8        6.8      3.0
-yamerl           645.0      n/a      451.1      n/a      198.3      n/a
-ymlr               n/a     18.9        n/a     14.4        n/a      2.0
+glazer             8.8      2.6        5.9      2.0        1.0      0.4
+yaml_rustler      39.1      n/a       23.9      n/a        3.7      n/a
+fast_yaml         56.3     21.5       32.0     13.2        6.3      2.7
+yamerl           587.7      n/a      408.5      n/a      180.2      n/a
+ymlr               n/a     17.6        n/a     13.5        n/a      1.9
 ===> Running benchmarks (optimization: O3 - PGO)
 ===> Process niceness: 0 (lower is higher priority)
 ```

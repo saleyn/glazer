@@ -113,7 +113,9 @@ end
 
 Building the NIF requires a C++23 compiler (GCC 12+ or Clang 16+) and
 `make`. There are no external C++ library dependencies — all C++ code is
-self-contained in `c_src/`. A plain
+self-contained in `c_src/`, which means `glazer` compiles and runs on
+**Linux**, **macOS**, and **Windows** (MinGW GCC under MSYS2) without
+requiring Rust or any third-party C libraries. A plain
 
 ```sh
 make

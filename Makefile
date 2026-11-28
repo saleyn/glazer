@@ -21,6 +21,12 @@ MAKEFLAGS += -j$(JOBS)
 PRIV_DIR ?= $(if $(REBAR_BARE_COMPILER_OUTPUT_DIR),$(REBAR_BARE_COMPILER_OUTPUT_DIR)/priv,$(abspath priv))
 REBAR    ?= rebar3
 APP      := $(shell sed -nE 's/^\{application, ([a-zA-Z0-9_]+),.*/\1/p' src/*.app.src | head -n1)
+# NIF shared library extension: .dll on Windows, .so elsewhere.
+ifeq ($(OS),Windows_NT)
+  NIF_EXT := .dll
+else
+  NIF_EXT := .so
+endif
 # OPTIMIZE: 1 forces the PGO build, 0 forces no PGO, empty (default) picks
 # PGO for a prod profile or GLAZER_PGO=1 (see c_src/Makefile).
 OPTIMIZE ?=
@@ -224,21 +230,22 @@ benchmark-sv: OPTIMIZE := 0
 # be a sibling of bench-deps: it would run before the bench deps are fetched.
 bench-nif: bench-deps
 	@# mix links _build/bench/lib/glazer/priv to the repo's priv/. Replace that link with
-	@# a real directory, so the bench NIF is never written into the shared priv/glazer.so
+	@# a real directory, so the bench NIF is never written into the shared priv/glazer$(NIF_EXT)
 	@# (a dev or test build there would otherwise replace the PGO library being benchmarked).
 	@if [ -L "$(CURDIR)/_build/bench/lib/glazer/priv" ]; then rm -f "$(CURDIR)/_build/bench/lib/glazer/priv"; fi
 	@mkdir -p "$(CURDIR)/_build/bench/lib/glazer/priv"
 	@# Every mix run copies the repo's priv/ into that directory when sizes differ (Mix's
-	@# build_structure / Mix.Utils.symlink_or_copy). A non-PGO priv/glazer.so left by `make
-	@# compile` would then replace the PGO build, so remove it before mix runs.
-	@rm -f "$(CURDIR)/priv/glazer.so"
+	@# build_structure / Mix.Utils.symlink_or_copy). A non-PGO priv/glazer$(NIF_EXT) left by
+	@# `make compile` would then replace the PGO build, so remove it before mix runs.
+	@rm -f "$(CURDIR)/priv/glazer$(NIF_EXT)"
 	@$(MAKE) MIX_ENV=$(MIX_ENV) OPTIMIZE=$(OPTIMIZE) PRIV_DIR="$(CURDIR)/_build/bench/lib/glazer/priv" REBAR_BARE_COMPILER_OUTPUT_DIR="$(CURDIR)/_build/bench/lib/glazer" nif
 
 bench-compile: bench-nif
 	@SKIP_NIF_RECOMPILE=1 MIX_ENV=bench mix compile
 	@# Fail before benchmarking if OPTIMIZE=1 but the NIF that will be loaded is not the PGO build.
-	@if [ "$(OPTIMIZE)" = 1 ] && ! strings "$(CURDIR)/_build/bench/lib/glazer/priv/glazer.so" | grep -q 'GLAZER_PGO_OPTIMIZED=1'; then \
-	  echo "error: OPTIMIZE=1 but _build/bench/lib/glazer/priv/glazer.so is not PGO-optimized" >&2; exit 1; \
+	@# On Windows PGO is disabled (see c_src/Makefile), so skip this check there.
+	@if [ "$(NIF_EXT)" = ".so" ] && [ "$(OPTIMIZE)" = 1 ] && ! strings "$(CURDIR)/_build/bench/lib/glazer/priv/glazer$(NIF_EXT)" | grep -q 'GLAZER_PGO_OPTIMIZED=1'; then \
+	  echo "error: OPTIMIZE=1 but _build/bench/lib/glazer/priv/glazer$(NIF_EXT) is not PGO-optimized" >&2; exit 1; \
 	fi
 
 bench-json bench-yaml bench-csv benchmark-sv: $(if $(BENCH_PREPARED),,bench-compile)

@@ -221,6 +221,10 @@ struct JSONDecoder {
   , m_use_key_cache(size >= KEY_CACHE_MIN_SIZE)
   {}
 
+  ~JSONDecoder() {
+    if (m_key_ords != m_key_ords_inline) delete[] m_key_ords;
+  }
+
   // Always returns {ok, Term} | {error, Msg}.
   // Raising vs. non-raising behaviour is the Erlang caller's responsibility.
   std::tuple<bool, ERL_NIF_TERM> decode(const char* data, size_t size)
@@ -249,17 +253,45 @@ struct JSONDecoder {
   }
 
 private:
-  ErlNifEnv*        m_env;
+  ErlNifEnv*            m_env;
   const JSONDecodeOpts& m_opts;
-  const char*       m_beg;  // start of input (for error reporting)
-  const char*       m_p;    // current position
-  const char*       m_end;
-  ERL_NIF_TERM      m_input_bin; // original binary term — used for zero-copy sub_binary
-  KeyCache          m_key_cache;
-  bool              m_use_key_cache;
+  const char*           m_beg;  // start of input (for error reporting)
+  const char*           m_p;    // current position
+  const char*           m_end;
+  ERL_NIF_TERM          m_input_bin; // original binary term — used for zero-copy sub_binary
+  KeyCache              m_key_cache;
+  bool                  m_use_key_cache;
   // Shared per-call stacks for container members (see parse_object/parse_array).
-  SmallTermVec<64>  m_stk_keys;
-  SmallTermVec<64>  m_stk_vals;
+  SmallTermVec<64>      m_stk_keys;
+  SmallTermVec<64>      m_stk_vals;
+
+  // Pre-computed sort metadata for presort_binary_keys (avoids enif_inspect_binary).
+  struct KeyOrd { uint64_t prefix; const unsigned char* ptr; size_t len; };
+  static constexpr size_t KEY_ORD_INLINE = 64;
+  KeyOrd                m_key_ords_inline[KEY_ORD_INLINE];
+  KeyOrd*               m_key_ords       = m_key_ords_inline;
+  size_t                m_key_ords_len   = 0;
+  size_t                m_key_ords_cap   = KEY_ORD_INLINE;
+
+  void push_key_ord(const char* s, size_t len, bool has_escape) {
+    if (m_key_ords_len == m_key_ords_cap) [[unlikely]] {
+      auto nc = m_key_ords_cap * 2;
+      auto nb = new KeyOrd[nc];
+      memcpy(nb, m_key_ords, m_key_ords_len * sizeof(KeyOrd));
+      if (m_key_ords != m_key_ords_inline) delete[] m_key_ords;
+      m_key_ords     = nb;
+      m_key_ords_cap = nc;
+    }
+    if (has_escape)
+      m_key_ords[m_key_ords_len++] = {0, nullptr, 0};
+    else {
+      uint64_t pre = 0;
+      size_t cp = len < 8 ? len : 8;
+      memcpy(&pre, s, cp);
+      pre = __builtin_bswap64(pre);
+      m_key_ords[m_key_ords_len++] = {pre, reinterpret_cast<const unsigned char*>(s), len};
+    }
+  }
   unsigned          m_depth = 0;
   bool              m_last_string_ascii = true;
   std::string       m_err;
@@ -891,20 +923,48 @@ private:
   // Pre-sort keys into Erlang binary term order so ERTS's
   // erts_validate_and_sort_flatmap does a linear pass instead of insertion sort.
   // Returns true if the permutation was applied (keys/vals reordered in-place).
+  //
+  // When `ords` is non-null, uses pre-computed sort metadata from parse_object
+  // (avoids enif_inspect_binary on every key). Falls back to enif_inspect_binary
+  // when any key has ptr==nullptr (escaped keys).
   static bool presort_binary_keys(ErlNifEnv* env,
-                                  ERL_NIF_TERM* keys, ERL_NIF_TERM* vals, size_t n)
+                                  ERL_NIF_TERM* keys, ERL_NIF_TERM* vals, size_t n,
+                                  const KeyOrd* ords = nullptr)
   {
-    struct KeyOrd { uint64_t prefix; const unsigned char* ptr; size_t len; };
-    KeyOrd ords[FLATMAP_LIMIT];
-
-    for (size_t i = 0; i < n; ++i) {
-      ErlNifBinary bin;
-      if (!enif_inspect_binary(env, keys[i], &bin)) return false;
-      uint64_t pre = 0;
-      size_t   cp  = bin.size < 8 ? bin.size : 8;
-      memcpy(&pre, bin.data, cp);
-      pre = __builtin_bswap64(pre);
-      ords[i] = {pre, bin.data, bin.size};
+    KeyOrd local[FLATMAP_LIMIT];
+    if (!ords) {
+      for (size_t i = 0; i < n; ++i) {
+        ErlNifBinary bin;
+        if (!enif_inspect_binary(env, keys[i], &bin)) return false;
+        uint64_t pre = 0;
+        size_t   cp  = bin.size < 8 ? bin.size : 8;
+        memcpy(&pre, bin.data, cp);
+        pre = __builtin_bswap64(pre);
+        local[i] = {pre, bin.data, bin.size};
+      }
+      ords = local;
+    } else {
+      // Check if any key has null ptr (escaped key) — fall back to inspect.
+      bool has_null = false;
+      for (size_t i = 0; i < n; ++i) {
+        if (!ords[i].ptr) { has_null = true; break; }
+      }
+      if (has_null) {
+        for (size_t i = 0; i < n; ++i) {
+          if (ords[i].ptr) {
+            local[i] = ords[i];
+          } else {
+            ErlNifBinary bin;
+            if (!enif_inspect_binary(env, keys[i], &bin)) return false;
+            uint64_t pre = 0;
+            size_t   cp  = bin.size < 8 ? bin.size : 8;
+            memcpy(&pre, bin.data, cp);
+            pre = __builtin_bswap64(pre);
+            local[i] = {pre, bin.data, bin.size};
+          }
+        }
+        ords = local;
+      }
     }
 
     // Check if already sorted.
@@ -951,11 +1011,12 @@ private:
   // Build a map from n parallel key/value terms. Same result as
   // SmallTermVec::to_erl_map: duplicate keys fall back to put-in-order (last wins),
   // and dedupe_keys rebuilds the map through put.
-  ERL_NIF_TERM make_map(ERL_NIF_TERM* keys, ERL_NIF_TERM* vals, size_t n)
+  ERL_NIF_TERM make_map(ERL_NIF_TERM* keys, ERL_NIF_TERM* vals, size_t n,
+                        const KeyOrd* ords = nullptr)
   {
     if (n >= MIN_ORDERED_MEMBERS && n <= FLATMAP_LIMIT &&
         !m_opts.hdr_atom && !m_opts.hdr_existing_atom) {
-      presort_binary_keys(m_env, keys, vals, n);
+      presort_binary_keys(m_env, keys, vals, n, ords);
     }
 
     ERL_NIF_TERM map = 0;
@@ -1030,8 +1091,9 @@ private:
       return enif_make_tuple1(m_env, pairs.to_erl_list(m_env));
     }
 
-    const size_t base = m_stk_keys.size();
+    const size_t base  = m_stk_keys.size();
     const size_t vbase = m_stk_vals.size();
+    const size_t obase = m_key_ords_len;
 
     if (m_p < m_end && *m_p == '}') {
       ++m_p;
@@ -1049,6 +1111,7 @@ private:
       auto key = make_key_term(kstr, klen, kesc, scratch);
       if (!key) [[unlikely]] return 0;
       m_stk_keys.push_back(key);
+      push_key_ord(kstr, klen, kesc);
 
       if (m_p < m_end && *m_p == ':')
         ++m_p;
@@ -1071,9 +1134,11 @@ private:
     }
 
     const size_t n = m_stk_vals.size() - vbase;
-    ERL_NIF_TERM map = make_map(m_stk_keys.data() + base, m_stk_vals.data() + vbase, n);
+    ERL_NIF_TERM map = make_map(m_stk_keys.data() + base, m_stk_vals.data() + vbase, n,
+                                m_key_ords + obase);
     m_stk_keys.set_size(base);
     m_stk_vals.set_size(vbase);
+    m_key_ords_len = obase;
     return map;
   }
 };
@@ -1731,9 +1796,17 @@ struct JSONEncoder {
   // returns false, and the caller takes the general path, which validates and
   // escapes. Valid in both value and key position. Output only changes on commit,
   // so a false return leaves the buffer as it was.
-  bool emit_plain(const char* data, size_t n)
+  // Emit a plain-ASCII or valid-UTF-8 string with no escape chars in one pass.
+  // Returns:  1 = emitted,  0 = has escape chars (caller must escape),
+  //          -1 = invalid UTF-8 (caller should report error).
+  // The old emit_plain returned false for ANY high-bit byte, forcing a 3-step
+  // cascade (emit_plain→json_scan_validate→push_quoted/json_escape_string).
+  // This version separates escape detection from high-bit detection: when
+  // only high bits are found (no escapes), it validates UTF-8 once and copies
+  // directly, fusing the common UTF-8 path into a single scan+copy pass.
+  int emit_plain_utf8(const char* data, size_t n)
   {
-    if (n == 0 || m_opts.uescape || m_opts.escape_fwd_slash) return false;
+    if (n == 0 || m_opts.uescape || m_opts.escape_fwd_slash || m_opts.force_utf8) return 0;
     if (n <= 16) {
 #if defined(__ARM_NEON) || defined(__ARM_NEON__)
 #if defined(GLAZER_TAIL_BOUNDED)
@@ -1743,19 +1816,22 @@ struct JSONEncoder {
 #endif
       if (short_wide_ok && (reinterpret_cast<uintptr_t>(data) & 4095) <= 4096 - 16) {
         const uint8x16_t v = vld1q_u8(reinterpret_cast<const uint8_t*>(data));
-        const uint8x16_t special = vorrq_u8(
+        const uint8x16_t esc = vorrq_u8(
           vorrq_u8(vreinterpretq_u8_s8(vcgtq_s8(vdupq_n_s8(-96),
                      vreinterpretq_s8_u8(veorq_u8(v, vdupq_n_u8(0x80))))),
                    vceqq_u8(v, vdupq_n_u8('"'))),
-          vorrq_u8(vceqq_u8(v, vdupq_n_u8('\\')), v));
-        if (neon_movemask_highbit(special) & ((1u << n) - 1)) return false;
+          vceqq_u8(v, vdupq_n_u8('\\')));
+        const unsigned live = (1u << n) - 1;
+        if (neon_movemask(esc) & live) return 0;
+        bool has_hi = neon_movemask_highbit(v) & live;
+        if (has_hi && first_invalid_utf8(data, n) != UTF8_OK) return -1;
         m_out.ensure(n + 18);
         char* const base = m_out.tail();
         base[0] = '"';
         vst1q_u8(reinterpret_cast<uint8_t*>(base + 1), v);
         base[n + 1] = '"';
         m_out.commit(n + 2);
-        return true;
+        return 1;
       }
 #elif defined(__SSE2__)
 #if defined(GLAZER_TAIL_BOUNDED)
@@ -1765,27 +1841,34 @@ struct JSONEncoder {
 #endif
       if (short_wide_ok && (reinterpret_cast<uintptr_t>(data) & 4095) <= 4096 - 16) {
         const __m128i v = _mm_loadu_si128(reinterpret_cast<const __m128i*>(data));
-        const __m128i special = _mm_or_si128(_mm_or_si128(_mm_cmpgt_epi8(_mm_set1_epi8(-96), _mm_xor_si128(v, _mm_set1_epi8(-128))),
-                                                          _mm_cmpeq_epi8(v, _mm_set1_epi8('"'))),
-                                             _mm_or_si128(_mm_cmpeq_epi8(v, _mm_set1_epi8('\\')), v));
-        if (_mm_movemask_epi8(special) & ((1u << n) - 1)) return false;
+        const __m128i esc = _mm_or_si128(_mm_or_si128(_mm_cmpgt_epi8(_mm_set1_epi8(-96), _mm_xor_si128(v, _mm_set1_epi8(-128))),
+                                                       _mm_cmpeq_epi8(v, _mm_set1_epi8('"'))),
+                                          _mm_cmpeq_epi8(v, _mm_set1_epi8('\\')));
+        const unsigned live = (1u << n) - 1;
+        if (_mm_movemask_epi8(esc) & live) return 0;
+        bool has_hi = _mm_movemask_epi8(v) & live;
+        if (has_hi && first_invalid_utf8(data, n) != UTF8_OK) return -1;
         m_out.ensure(n + 18);
         char* const base = m_out.tail();
         base[0] = '"';
         _mm_storeu_si128(reinterpret_cast<__m128i*>(base + 1), v);
         base[n + 1] = '"';
         m_out.commit(n + 2);
-        return true;
+        return 1;
       }
 #endif
-      if (short_bad(data, n)) return false;
+      if (short_needs_escape(data, n)) return 0;
+      if (glz::utf8::short_any_high_bit(data, n)) {
+        if (first_invalid_utf8(data, n) != UTF8_OK) return -1;
+      }
       m_out.ensure(n + 2);
       m_out.unsafe_push('"');
       short_copy(m_out.tail(), data, n);
       m_out.commit(n);
       m_out.unsafe_push('"');
-      return true;
+      return 1;
     }
+    bool has_hi = false;
 #if defined(__ARM_NEON) || defined(__ARM_NEON__)
     m_out.ensure(n + 2 + 16);
     char* const base = m_out.tail();
@@ -1796,11 +1879,12 @@ struct JSONEncoder {
     size_t i = 0;
     for (; i + 16 <= n; i += 16) {
       const uint8x16_t v = vld1q_u8(reinterpret_cast<const uint8_t*>(data + i));
-      const uint8x16_t special = vorrq_u8(
+      const uint8x16_t esc = vorrq_u8(
         vorrq_u8(vreinterpretq_u8_s8(vcgtq_s8(vcmp, vreinterpretq_s8_u8(veorq_u8(v, vbias)))),
                  vceqq_u8(v, vq)),
-        vorrq_u8(vceqq_u8(v, vbs), v));
-      if (neon_movemask_highbit(special) != 0) return false;
+        vceqq_u8(v, vbs));
+      if (neon_movemask(esc) != 0) return 0;
+      has_hi |= neon_any_highbit(v);
       vst1q_u8(reinterpret_cast<uint8_t*>(base + 1 + i), v);
     }
     const size_t r = n - i;
@@ -1812,22 +1896,25 @@ struct JSONEncoder {
 #endif
       if (wide_tail_ok && (reinterpret_cast<uintptr_t>(data + i) & 4095) <= 4096 - 16) {
         const uint8x16_t v = vld1q_u8(reinterpret_cast<const uint8_t*>(data + i));
-        const uint8x16_t special = vorrq_u8(
+        const uint8x16_t esc = vorrq_u8(
           vorrq_u8(vreinterpretq_u8_s8(vcgtq_s8(vdupq_n_s8(-96),
                      vreinterpretq_s8_u8(veorq_u8(v, vdupq_n_u8(0x80))))),
                    vceqq_u8(v, vdupq_n_u8('"'))),
-          vorrq_u8(vceqq_u8(v, vdupq_n_u8('\\')), v));
-        if (neon_movemask_highbit(special) & ((1u << r) - 1)) return false;
+          vceqq_u8(v, vdupq_n_u8('\\')));
+        if (neon_movemask(esc) & ((1u << r) - 1)) return 0;
+        has_hi |= (neon_movemask_highbit(v) & ((1u << r) - 1)) != 0;
         vst1q_u8(reinterpret_cast<uint8_t*>(base + 1 + i), v);
       } else {
-        if (short_needs_escape(data + i, r) || glz::utf8::short_any_high_bit(data + i, r)) return false;
+        if (short_needs_escape(data + i, r)) return 0;
+        has_hi |= glz::utf8::short_any_high_bit(data + i, r);
         short_copy(base + 1 + i, data + i, r);
       }
     }
+    if (has_hi && first_invalid_utf8(data, n) != UTF8_OK) return -1;
     base[0] = '"';
     base[n + 1] = '"';
     m_out.commit(n + 2);
-    return true;
+    return 1;
 #elif defined(__AVX2__)
     m_out.ensure(n + 2 + 32);
     char* const base = m_out.tail();
@@ -1838,13 +1925,13 @@ struct JSONEncoder {
     size_t i = 0;
     for (; i + 32 <= n; i += 32) {
       const __m256i v = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(data + i));
-      const __m256i special = _mm256_or_si256(_mm256_or_si256(_mm256_cmpgt_epi8(vcmp, _mm256_xor_si256(v, vbias)),
-                                                              _mm256_cmpeq_epi8(v, vq)),
-                                              _mm256_or_si256(_mm256_cmpeq_epi8(v, vbs), v));
-      if (_mm256_movemask_epi8(special) != 0) return false;
+      const __m256i esc = _mm256_or_si256(_mm256_or_si256(_mm256_cmpgt_epi8(vcmp, _mm256_xor_si256(v, vbias)),
+                                                           _mm256_cmpeq_epi8(v, vq)),
+                                           _mm256_cmpeq_epi8(v, vbs));
+      if (_mm256_movemask_epi8(esc) != 0) return 0;
+      has_hi |= (_mm256_movemask_epi8(v) != 0);
       _mm256_storeu_si256(reinterpret_cast<__m256i*>(base + 1 + i), v);
     }
-    // Handle remaining 16..31 bytes with SSE2
     {
       const __m128i vq16    = _mm_set1_epi8('"');
       const __m128i vbs16   = _mm_set1_epi8('\\');
@@ -1852,10 +1939,11 @@ struct JSONEncoder {
       const __m128i vcmp16  = _mm_set1_epi8(-96);
       for (; i + 16 <= n; i += 16) {
         const __m128i v = _mm_loadu_si128(reinterpret_cast<const __m128i*>(data + i));
-        const __m128i special = _mm_or_si128(_mm_or_si128(_mm_cmpgt_epi8(vcmp16, _mm_xor_si128(v, vbias16)),
-                                                          _mm_cmpeq_epi8(v, vq16)),
-                                             _mm_or_si128(_mm_cmpeq_epi8(v, vbs16), v));
-        if (_mm_movemask_epi8(special) != 0) return false;
+        const __m128i esc = _mm_or_si128(_mm_or_si128(_mm_cmpgt_epi8(vcmp16, _mm_xor_si128(v, vbias16)),
+                                                       _mm_cmpeq_epi8(v, vq16)),
+                                          _mm_cmpeq_epi8(v, vbs16));
+        if (_mm_movemask_epi8(esc) != 0) return 0;
+        has_hi |= (_mm_movemask_epi8(v) != 0);
         _mm_storeu_si128(reinterpret_cast<__m128i*>(base + 1 + i), v);
       }
     }
@@ -1870,11 +1958,12 @@ struct JSONEncoder {
       const __m128i vbias = _mm_set1_epi8(-128);
       const __m128i vcmp  = _mm_set1_epi8(-96);
       for (; i + 16 <= n; i += 16) {
-        const __m128i v = _mm_loadu_si128(reinterpret_cast<const __m128i*>(data + i));
-        const __m128i special = _mm_or_si128(_mm_or_si128(_mm_cmpgt_epi8(vcmp, _mm_xor_si128(v, vbias)),
-                                                          _mm_cmpeq_epi8(v, vq)),
-                                             _mm_or_si128(_mm_cmpeq_epi8(v, vbs), v));
-        if (_mm_movemask_epi8(special) != 0) return false;
+        const __m128i v   = _mm_loadu_si128(reinterpret_cast<const __m128i*>(data + i));
+        const __m128i esc = _mm_or_si128(_mm_or_si128(_mm_cmpgt_epi8(vcmp, _mm_xor_si128(v, vbias)),
+                                                       _mm_cmpeq_epi8(v, vq)),
+                                          _mm_cmpeq_epi8(v, vbs));
+        if (_mm_movemask_epi8(esc) != 0) return 0;
+        has_hi |= (_mm_movemask_epi8(v) != 0);
         _mm_storeu_si128(reinterpret_cast<__m128i*>(base + 1 + i), v);
       }
     }
@@ -1890,23 +1979,26 @@ struct JSONEncoder {
       constexpr bool wide_tail_ok = true;
 #endif
       if (wide_tail_ok && (reinterpret_cast<uintptr_t>(data + i) & 4095) <= 4096 - 16) {
-        const __m128i v = _mm_loadu_si128(reinterpret_cast<const __m128i*>(data + i));
-        const __m128i special = _mm_or_si128(_mm_or_si128(_mm_cmpgt_epi8(_mm_set1_epi8(-96), _mm_xor_si128(v, _mm_set1_epi8(-128))),
-                                                          _mm_cmpeq_epi8(v, _mm_set1_epi8('"'))),
-                                             _mm_or_si128(_mm_cmpeq_epi8(v, _mm_set1_epi8('\\')), v));
-        if (_mm_movemask_epi8(special) & ((1u << r) - 1)) return false;
+        const __m128i v   = _mm_loadu_si128(reinterpret_cast<const __m128i*>(data + i));
+        const __m128i esc = _mm_or_si128(_mm_or_si128(_mm_cmpgt_epi8(_mm_set1_epi8(-96), _mm_xor_si128(v, _mm_set1_epi8(-128))),
+                                                       _mm_cmpeq_epi8(v, _mm_set1_epi8('"'))),
+                                          _mm_cmpeq_epi8(v, _mm_set1_epi8('\\')));
+        if (_mm_movemask_epi8(esc) & ((1u << r) - 1)) return 0;
+        has_hi |= (_mm_movemask_epi8(v) & ((1u << r) - 1)) != 0;
         _mm_storeu_si128(reinterpret_cast<__m128i*>(base + 1 + i), v);
       } else {
-        if (short_needs_escape(data + i, r) || glz::utf8::short_any_high_bit(data + i, r)) return false;
+        if (short_needs_escape(data + i, r)) return 0;
+        has_hi |= glz::utf8::short_any_high_bit(data + i, r);
         short_copy(base + 1 + i, data + i, r);
       }
     }
+    if (has_hi && first_invalid_utf8(data, n) != UTF8_OK) return -1;
     base[0] = '"';
     base[n + 1] = '"';
     m_out.commit(n + 2);
-    return true;
+    return 1;
 #else
-    return false;
+    return 0;
 #endif
   }
 
@@ -1919,10 +2011,12 @@ struct JSONEncoder {
         if (!enif_inspect_binary(m_env, term, &bin)) return false;
         if (over_budget(bin.size)) [[unlikely]] return budget_error(term);
         const char* data = reinterpret_cast<const char*>(bin.data);
-        if (emit_plain(data, bin.size)) return true;
-        // emit_plain failed — string has high-bit bytes or escape chars.
-        // For the common case (no uescape, no force_utf8, no escape_fwd_slash):
-        // fused single-pass UTF-8 validation + escape detection.
+        {
+          int rc = emit_plain_utf8(data, bin.size);
+          if (rc > 0) return true;
+          if (rc < 0) [[unlikely]] return error("invalid UTF-8 in string", term);
+        }
+        // emit_plain_utf8 returned 0: string has escape chars.
         if (!m_opts.uescape && !m_opts.escape_fwd_slash && !m_opts.force_utf8) {
           int rc = json_scan_validate(data, bin.size);
           if (rc < 0) [[unlikely]]
@@ -2184,7 +2278,11 @@ private:
 
   bool encode_binary_key(ERL_NIF_TERM key, const char* data, size_t n)
   {
-    if (emit_plain(data, n)) return true;
+    {
+      int rc = emit_plain_utf8(data, n);
+      if (rc > 0) return true;
+      if (rc < 0) [[unlikely]] return error("invalid UTF-8 in string", key);
+    }
     if (!m_opts.uescape && !m_opts.escape_fwd_slash && !m_opts.force_utf8) {
       int rc = json_scan_validate(data, n);
       if (rc < 0) [[unlikely]]

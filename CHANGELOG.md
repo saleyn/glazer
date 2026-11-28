@@ -1,5 +1,10 @@
 # Changelog
 
+## Release 1.2.5
+
+- Performance optimization
+- Fix Windows CI build
+
 ## Release 1.2.3
 
 ### Breaking changes
