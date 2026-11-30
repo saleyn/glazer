@@ -97,7 +97,24 @@ info:
 	@$(MAKE) -C c_src $@
 
 nif:
-	@[ -n "$(SKIP_NIF_RECOMPILE)" ] && echo "===> Skipping NIF compile" || $(MAKE) $(if $(VERBOSE),,-s) -C c_src OPTIMIZE=$(OPTIMIZE) PRIV_DIR=$(PRIV_DIR) compile
+	@if [ -n "$(SKIP_NIF_RECOMPILE)" ]; then \
+	  echo "===> Skipping NIF compile"; \
+	elif [ -n "$(REBAR_BARE_COMPILER_OUTPUT_DIR)" ] && [ -z "$(SKIP_PRECOMPILED_NIF)" ]; then \
+	  echo "===> Building as dependency, attempting to use precompiled NIF"; \
+	  if bin/download-precompiled-nifs.sh --build-mode "$(shell sed -nE 's/.*\{vsn,\s*"([^"]+)".*/\1/p' src/glazer.app.src | head -n1)" ; then \
+	    echo "===> Using precompiled NIF"; \
+	  else \
+	    echo "===> No precompiled NIF available, building from source..."; \
+	    $(MAKE) $(if $(VERBOSE),,-s) -C c_src OPTIMIZE=$(OPTIMIZE) PRIV_DIR=$(PRIV_DIR) compile; \
+	  fi; \
+	else \
+	  if [ -n "$(REBAR_BARE_COMPILER_OUTPUT_DIR)" ] && [ -n "$(SKIP_PRECOMPILED_NIF)" ]; then \
+	    echo "===> Skipping precompiled NIF (SKIP_PRECOMPILED_NIF set), building from source"; \
+	  elif [ -z "$(REBAR_BARE_COMPILER_OUTPUT_DIR)" ]; then \
+	    echo "===> Building standalone/development, compiling NIF from source"; \
+	  fi; \
+	  $(MAKE) $(if $(VERBOSE),,-s) -C c_src OPTIMIZE=$(OPTIMIZE) PRIV_DIR=$(PRIV_DIR) compile; \
+	fi
 
 clean:
 	@$(REBAR) clean

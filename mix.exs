@@ -157,6 +157,7 @@ defmodule Glazer.MixProject do
         "guides/csv.md":                %{title: "CSV"},
         "guides/json-validation.md":    %{title: "JSON Schema validation"},
         "guides/performance.md":        %{title: "Performance details"},
+        "guides/precompiled-nifs.md":   %{title: "Pre-compiled NIFs"},
         "LICENSE":                      %{title: "License"},
         "RELEASE.md":                   %{title: "Release"}
       ],

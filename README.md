@@ -109,6 +109,11 @@ def deps do
 end
 ```
 
+**Pre-compiled NIFs**: Starting with version 1.2.6, Glazer includes pre-compiled NIFs for
+Linux x86_64, macOS ARM64, and Windows x86_64. These are automatically used during installation
+when available, skipping the compilation step. See [Precompiled NIFs](guides/precompiled-nifs.md)
+for details.
+
 ### [Building](#table-of-contents)
 
 Building the NIF requires a C++23 compiler (GCC 12+ or Clang 16+) and
