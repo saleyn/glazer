@@ -31,7 +31,7 @@ defmodule GlazerIntegrationTest do
     end
 
     test "raises on invalid input" do
-      assert_raise Glazer.ParseError, fn ->
+      assert_raise ArgumentError, fn ->
         # A function cannot be encoded to JSON
         GlazerIntegration.encode_json!(fn -> :ok end)
       end
