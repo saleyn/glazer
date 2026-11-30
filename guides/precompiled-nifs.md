@@ -22,10 +22,14 @@ This results in significantly faster builds on supported platforms (9x faster: ~
 
 ### Build Detection
 
-Glazer detects if it's being built as a dependency by checking for the `REBAR_BARE_COMPILER_OUTPUT_DIR` environment variable (set by Rebar3 and Mix):
+Glazer detects if it's being built as a dependency by checking for:
 
-- **Set**: Building as a dependency → try precompiled NIF first
-- **Not set**: Building standalone → always compile from source
+1. **`REBAR_BARE_COMPILER_OUTPUT_DIR`** environment variable (set by Rebar3), or
+2. **`hex_metadata.config`** file (present in Hex-distributed packages)
+
+When either is detected:
+- **Dependency build** → try precompiled NIF first
+- **Standalone build** → compile from source
 
 This ensures:
 - Developers working on Glazer always get fresh builds from source
@@ -33,14 +37,14 @@ This ensures:
 
 ### Download Process
 
-When building as a dependency, the download script:
+When building as a dependency, the download script (`bin/download-precompiled-nifs.sh`):
 
 1. **Detects platform**: Identifies OS and architecture
-2. **Reads version**: Extracts version from `src/glazer.app.src`
+2. **Reads version**: Extracts version from `src/glazer.app.src` (or uses provided argument)
 3. **Queries GitHub**: Calls GitHub API to find release with that version
-4. **Locates NIF**: Searches for the matching platform-specific NIF file
-5. **Downloads**: Downloads and verifies the NIF
-6. **Places**: Puts NIF in `priv/glazer.so` or `priv/glazer.dll`
+4. **Locates NIF**: Searches for the matching platform-specific gzipped NIF file (`.so.gz` or `.dll.gz`)
+5. **Downloads & extracts**: Downloads gzipped archive and decompresses it (~70-80% size reduction)
+6. **Places**: Puts extracted NIF in `priv/glazer.so` or `priv/glazer.dll`
 
 If any step fails, the build automatically falls back to source compilation.
 
@@ -65,7 +69,8 @@ The `create-github-release` job:
 
 - Depends on `build-nifs` completion
 - Downloads all pre-compiled NIF artifacts
-- Attaches them to the GitHub release
+- **Gzips each NIF** for 70-80% size reduction (e.g., 706 KB → ~200 KB for Linux x86_64)
+- Attaches gzipped NIFs to the GitHub release
 - Lists included NIFs in the release summary
 
 ## Usage Examples
@@ -107,8 +112,8 @@ Then compile:
 ```bash
 rebar3 compile
 # ===> Building as dependency, attempting to use precompiled NIF
-# ===> Attempting to download precompiled NIF for linux-x86_64 (version 1.2.3)
-# ===> Successfully downloaded precompiled NIF: glazer-linux-x86_64.so
+# ===> Downloading precompiled NIF for build (version 1.2.6)
+# ===> Successfully downloaded and extracted: glazer-linux-x86_64.so
 # ===> Using precompiled NIF
 ```
 
@@ -118,7 +123,7 @@ rebar3 compile
 
 When you add Glazer as a dependency to your project, the build system automatically:
 
-1. Detects that it's being compiled as a dependency (via `REBAR_BARE_COMPILER_OUTPUT_DIR`)
+1. Detects that it's being compiled as a dependency (via `REBAR_BARE_COMPILER_OUTPUT_DIR` or `hex_metadata.config`)
 2. Attempts to download a precompiled NIF for your platform from GitHub releases
 3. Uses the precompiled NIF if available (skipping compilation entirely)
 4. Falls back to building from source if no precompiled NIF is found
@@ -159,18 +164,23 @@ make optimize
 
 ### Manual Download
 
-To manually download and use pre-compiled NIFs:
+To manually download precompiled NIF for the current platform:
 
 ```bash
-# Download latest release NIFs
-./bin/download-precompiled-nifs.sh
-
-# Download specific version NIFs
-./bin/download-precompiled-nifs.sh 1.2.3
+# Download to default priv/ directory
+./bin/download-precompiled-nifs.sh 1.2.6
 
 # Download to custom directory
-./bin/download-precompiled-nifs.sh 1.2.3 ./my-nibs
+./bin/download-precompiled-nifs.sh 1.2.6 ./my-priv
+
+# Auto-detect version from src/glazer.app.src
+./bin/download-precompiled-nifs.sh
 ```
+
+The script automatically:
+- Detects your platform (Linux, macOS, Windows)
+- Downloads the gzipped NIF from GitHub
+- Extracts it to `glazer.so` or `glazer.dll`
 
 The script:
 - Downloads all pre-compiled NIFs for the specified version

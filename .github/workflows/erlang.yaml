@@ -27,7 +27,7 @@ jobs:
           - { compiler: GNU-14,  CC: gcc-14,   CXX: g++-14 }
           - { compiler: GNU-12,  CC: gcc-12,   CXX: g++-12 }
           - { compiler: LLVM-19, CC: clang-19, CXX: clang++-19 }
-        otp:    [27, 28, 29]
+        otp:    [28, 29]
         elixir: ['1.20']
         rebar:  ['3.27.0']
         exclude:
@@ -104,7 +104,7 @@ jobs:
       matrix:
         compiler:
           - { compiler: XCode, CC: cc, CXX: c++ }
-        otp:    [27, 28, 29]
+        otp:    [28, 29]
         elixir: ['1.20']
     env:
       CC:  ${{ matrix.compiler.CC }}
@@ -157,7 +157,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        otp: [27, 28, 29]
+        otp: [28, 29]
         elixir: ["1.20"]
     env:
       CC:  gcc

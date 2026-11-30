@@ -20,7 +20,7 @@ defmodule GlazerIntegration.MixProject do
   defp deps do
     [
       #{:glazer, github: "saleyn/glazer", branch: "test", manager: :mix},
-      {:glazer, "~> 1.1"},
+      {:glazer, "~> 1.2.6", manager: :mix},  # Test precompiled NIF download for 1.2.6
       {:jason, "~> 1.4", only: :test}
     ]
   end

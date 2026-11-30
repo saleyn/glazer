@@ -143,7 +143,7 @@ defmodule Glazer.MixProject do
       description: "Erlang and Elixir NIF library for JSON, YAML and CSV, with JSON Schema 2020-12 validation",
       licenses:    ["MIT"],
       links:       %{"GitHub" => "https://github.com/saleyn/glazer"},
-      files:       ~w(src bin c_src lib test guides Makefile rebar.config rebar.lock
+      files:       ~w(src c_src lib test guides Makefile rebar.config rebar.lock
                       mix.exs mix.lock README.md RELEASE.md LICENSE assets)
     ]
   end

@@ -233,7 +233,11 @@ jobs:
           mkdir -p nif-release
           for dir in nif-downloads/nif-*; do
             if [ -d "$dir" ]; then
-              cp "$dir"/* nif-release/ || true
+              for file in "$dir"/*; do
+                if [ -f "$file" ]; then
+                  gzip -c "$file" > "nif-release/$(basename "$file").gz"
+                fi
+              done
             fi
           done
 

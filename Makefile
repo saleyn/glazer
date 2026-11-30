@@ -101,7 +101,7 @@ nif:
 	  echo "===> Skipping NIF compile"; \
 	elif [ -n "$(REBAR_BARE_COMPILER_OUTPUT_DIR)" ] && [ -z "$(SKIP_PRECOMPILED_NIF)" ]; then \
 	  echo "===> Building as dependency, attempting to use precompiled NIF"; \
-	  if bin/download-precompiled-nifs.sh --build-mode "$(shell sed -nE 's/.*\{vsn,\s*"([^"]+)".*/\1/p' src/glazer.app.src | head -n1)" ; then \
+	  if bin/download-precompiled-nifs.sh "$(shell sed -nE 's/.*\{vsn,\s*"([^"]+)".*/\1/p' src/glazer.app.src | head -n1)" "$(PRIV_DIR)" ; then \
 	    echo "===> Using precompiled NIF"; \
 	  else \
 	    echo "===> No precompiled NIF available, building from source..."; \
