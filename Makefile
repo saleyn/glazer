@@ -3,20 +3,23 @@ MAKEFLAGS += --no-print-directory
 endif
 
 # Parallel build: one job per CPU. Override with JOBS=n (JOBS=1 for serial).
+# Only set -j if not already set by parent make (via jobserver).
 # Windows sets NUMBER_OF_PROCESSORS; macOS has sysctl hw.ncpu; Linux has nproc.
-ifndef JOBS
-  ifeq ($(OS),Windows_NT)
-    JOBS := $(NUMBER_OF_PROCESSORS)
-  else ifeq ($(shell uname -s),Darwin)
-    JOBS := $(shell sysctl -n hw.ncpu 2>/dev/null)
-  else
-    JOBS := $(shell nproc 2>/dev/null)
+ifeq (,$(findstring j,$(MAKEFLAGS)))
+  ifndef JOBS
+    ifeq ($(OS),Windows_NT)
+      JOBS := $(NUMBER_OF_PROCESSORS)
+    else ifeq ($(shell uname -s),Darwin)
+      JOBS := $(shell sysctl -n hw.ncpu 2>/dev/null)
+    else
+      JOBS := $(shell nproc 2>/dev/null)
+    endif
   endif
+  ifeq ($(strip $(JOBS)),)
+    JOBS := 1
+  endif
+  MAKEFLAGS += -j$(JOBS)
 endif
-ifeq ($(strip $(JOBS)),)
-  JOBS := 1
-endif
-MAKEFLAGS += -j$(JOBS)
 
 PRIV_DIR ?= $(if $(REBAR_BARE_COMPILER_OUTPUT_DIR),$(REBAR_BARE_COMPILER_OUTPUT_DIR)/priv,$(abspath priv))
 REBAR    ?= rebar3

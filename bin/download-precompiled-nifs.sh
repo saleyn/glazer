@@ -29,24 +29,22 @@ detect_platform() {
     case "$os" in
         Linux)
             case "$arch" in
-                x86_64)  target="linux-x86_64" ;;
+                x86_64)  target="linux-x86_64"  ;;
                 aarch64) target="linux-aarch64" ;;
                 *) return 1 ;;
             esac
             ;;
         Darwin)
             case "$arch" in
-                arm64) target="macos-arm64" ;;
+                arm64)  target="macos-arm64"  ;;
                 x86_64) target="macos-x86_64" ;;
                 *) return 1 ;;
             esac
             ;;
         MINGW*|MSYS*)
-            target="windows-x86_64"
-            ;;
+            target="windows-x86_64" ;;
         *)
-            return 1
-            ;;
+            return 1 ;;
     esac
 
     echo "$target"
@@ -71,8 +69,22 @@ echo "===> Downloading precompiled NIF for build (version $VERSION)"
 
 # Fetch release information
 RELEASE_JSON=$(curl -fsSL "https://api.github.com/repos/$REPO/releases/tags/$VERSION" 2>/dev/null) || {
-    echo "Error: Could not fetch release information from GitHub" >&2
-    exit 1
+    # If version not found on GitHub, try to get latest from Hex.pm
+    echo "===> Version $VERSION not found on GitHub, fetching latest from Hex.pm" >&2
+    HEX_VERSION=$(curl -fsSL "https://hex.pm/api/packages/glazer" 2>/dev/null | grep -o '"version":"[^"]*"' | head -1 | cut -d'"' -f4) || {
+        echo "Error: Could not fetch latest version from Hex.pm" >&2
+        exit 1
+    }
+    if [ -z "$HEX_VERSION" ]; then
+        echo "Error: Could not determine latest version from Hex.pm" >&2
+        exit 1
+    fi
+    echo "===> Using latest hex.pm version: $HEX_VERSION"
+    VERSION="$HEX_VERSION"
+    RELEASE_JSON=$(curl -fsSL "https://api.github.com/repos/$REPO/releases/tags/$VERSION" 2>/dev/null) || {
+        echo "Error: Could not fetch release information from GitHub for version $VERSION" >&2
+        exit 1
+    }
 }
 
 # Detect current platform
@@ -92,7 +104,7 @@ NIF_DEST="${OUTPUT_DIR}/glazer${NIF_EXT}"
 
 # Check if already exists
 if [ -f "$NIF_DEST" ]; then
-    echo "===> NIF already exists, skipping download"
+    echo "===> NIF $($NIF_DEST) already exists, skipping download"
     exit 0
 fi
 
@@ -108,7 +120,7 @@ if [ -z "$DOWNLOAD_URL" ]; then
 fi
 
 mkdir -p "$OUTPUT_DIR"
-echo "===> Downloading $NIF_COMPRESSED"
+echo "===> Downloading $NIF_COMPRESSED from $(DOWNLOAD_URL)"
 
 TEMP_GZ=$(mktemp)
 trap "rm -f '$TEMP_GZ'" EXIT

@@ -149,6 +149,12 @@ jobs:
           make OPTIMIZE=1 PRIORITY=-20 N=5 bench-json 2>&1 | tee bench.txt
           sed -n '/^(numbers in/,/^$/{/===>/!p;}' bench.txt >> $GITHUB_STEP_SUMMARY
           echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
+      - name: Integration Test
+        run: |
+          cd integration
+          mix deps.get
+          mix compile
+          mix test
   windows:
     name: OTP ${{ matrix.otp }} windows
     # Pinned to windows-2022 (win22 image) — windows-latest now points at a
