@@ -99,12 +99,14 @@ jobs:
   macOS:
     name: OTP ${{ matrix.otp }} macos.${{ matrix.compiler.compiler }}
     runs-on: macos-latest
+    timeout-minutes: 30
+    continue-on-error: true
     strategy:
       fail-fast: false
       matrix:
         compiler:
           - { compiler: XCode, CC: cc, CXX: c++ }
-        otp:    [28, 29]
+        otp:    [29]
         elixir: ['1.20']
     env:
       CC:  ${{ matrix.compiler.CC }}

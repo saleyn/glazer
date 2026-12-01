@@ -1677,7 +1677,7 @@ private:
       const int8x16_t  vcmp  = vdupq_n_s8(-96);
       while (p + 16 <= end) {
         uint8x16_t v   = vld1q_u8(reinterpret_cast<const uint8_t*>(p));
-        uint8x16_t hit = vreinterpretq_u8_s8(vcgtq_s8(vcmp, vreinterpretq_s8_u8(veorq_u8(v, vbias))));
+        uint8x16_t hit = (uint8x16_t)vcgtq_s8(vcmp, vreinterpretq_s8_u8(veorq_u8(v, vbias)));
         uint64x2_t h64 = vreinterpretq_u64_u8(hit);
         if (vgetq_lane_u64(h64, 0) | vgetq_lane_u64(h64, 1)) return true;
         p += 16;

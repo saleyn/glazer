@@ -917,8 +917,7 @@ inline const char* find_escape_pos(const char* p, const char* end) noexcept
       uint8x16_t biased     = veorq_u8(v, vbias);
       int8x16_t  cmp_s8     = vreinterpretq_s8_u8(vcmp);
       int8x16_t  bias_s8    = vreinterpretq_s8_u8(biased);
-      int8x16_t  cmp_gt     = vcgtq_s8(cmp_s8, bias_s8);
-      uint8x16_t cmp_result = vreinterpretq_u8_s8(cmp_gt);
+      uint8x16_t cmp_result = (uint8x16_t)vcgtq_s8(cmp_s8, bias_s8);
       uint8x16_t hit        = vorrq_u8(vorrq_u8(cmp_result, vceqq_u8(v, vq)),
                                        vceqq_u8(v, vbs));
       uint64x2_t h64        = vreinterpretq_u64_u8(hit);
@@ -977,10 +976,9 @@ inline const char* find_escape_pos(const char* p, const char* end) noexcept
     const char*      w     = end - 16;
     uint8x16_t v           = vld1q_u8(reinterpret_cast<const uint8_t*>(w));
     uint8x16_t biased      = veorq_u8(v, vbias);
-    int8x16_t cmp_s8       = vreinterpretq_s8_u8(vcmp);
-    int8x16_t bias_s8      = vreinterpretq_s8_u8(biased);
-    int8x16_t cmp_gt       = vcgtq_s8(cmp_s8, bias_s8);
-    uint8x16_t cmp_result  = vreinterpretq_u8_s8(cmp_gt);
+    int8x16_t  cmp_s8      = vreinterpretq_s8_u8(vcmp);
+    int8x16_t  bias_s8     = vreinterpretq_s8_u8(biased);
+    uint8x16_t cmp_result  = (uint8x16_t)vcgtq_s8(cmp_s8, bias_s8);
     uint8x16_t hit         = vorrq_u8(vorrq_u8(cmp_result, vceqq_u8(v, vq)),
                                       vceqq_u8(v, vbs));
     uint64x2_t h64         = vreinterpretq_u64_u8(hit);

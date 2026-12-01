@@ -1352,7 +1352,7 @@ inline void json_escape_string(std::string_view sv, OutBuf& out)
       const int8x16_t  vcmp   = vdupq_n_s8(-96);
       const uint8x16_t biased = veorq_u8(v, vbias);
       const uint8x16_t hit    = vorrq_u8(
-        vorrq_u8(vreinterpretq_u8_s8(vcgtq_s8(vcmp, vreinterpretq_s8_u8(biased))),
+        vorrq_u8((uint8x16_t)vcgtq_s8(vcmp, vreinterpretq_s8_u8(biased)),
                  vceqq_u8(v, vq)),
         vceqq_u8(v, vbs));
       const uint16_t mask = neon_movemask(hit);
@@ -1458,7 +1458,7 @@ inline int json_scan_validate(const char* data, size_t len)
     const int8x16_t  vcmp   = vdupq_n_s8(-96);
     const uint8x16_t biased = veorq_u8(v, vbias);
     const uint16_t esc_mask = neon_movemask(vorrq_u8(
-      vorrq_u8(vreinterpretq_u8_s8(vcgtq_s8(vcmp, vreinterpretq_s8_u8(biased))),
+      vorrq_u8((uint8x16_t)vcgtq_s8(vcmp, vreinterpretq_s8_u8(biased)),
                vceqq_u8(v, vq)),
       vceqq_u8(v, vbs)));
     const bool hi = neon_any_highbit(v);
@@ -1562,7 +1562,7 @@ inline void json_escape_string_fwd_slash(std::string_view sv, OutBuf& out, bool 
       const int8x16_t  vcmp   = vdupq_n_s8(-96);
       const uint8x16_t biased = veorq_u8(v, vbias);
       const uint8x16_t need   = vorrq_u8(
-        vorrq_u8(vorrq_u8(vreinterpretq_u8_s8(vcgtq_s8(vcmp, vreinterpretq_s8_u8(biased))),
+        vorrq_u8(vorrq_u8((uint8x16_t)vcgtq_s8(vcmp, vreinterpretq_s8_u8(biased)),
                            vceqq_u8(v, vq)),
                  vceqq_u8(v, vbs)),
         escape_fwd_slash ? vceqq_u8(v, vslash) : vdupq_n_u8(0));
@@ -1817,8 +1817,8 @@ struct JSONEncoder {
       if (short_wide_ok && (reinterpret_cast<uintptr_t>(data) & 4095) <= 4096 - 16) {
         const uint8x16_t v = vld1q_u8(reinterpret_cast<const uint8_t*>(data));
         const uint8x16_t esc = vorrq_u8(
-          vorrq_u8(vreinterpretq_u8_s8(vcgtq_s8(vdupq_n_s8(-96),
-                     vreinterpretq_s8_u8(veorq_u8(v, vdupq_n_u8(0x80))))),
+          vorrq_u8((uint8x16_t)vcgtq_s8(vdupq_n_s8(-96),
+                     vreinterpretq_s8_u8(veorq_u8(v, vdupq_n_u8(0x80)))),
                    vceqq_u8(v, vdupq_n_u8('"'))),
           vceqq_u8(v, vdupq_n_u8('\\')));
         const unsigned live = (1u << n) - 1;
@@ -1880,7 +1880,7 @@ struct JSONEncoder {
     for (; i + 16 <= n; i += 16) {
       const uint8x16_t v = vld1q_u8(reinterpret_cast<const uint8_t*>(data + i));
       const uint8x16_t esc = vorrq_u8(
-        vorrq_u8(vreinterpretq_u8_s8(vcgtq_s8(vcmp, vreinterpretq_s8_u8(veorq_u8(v, vbias)))),
+        vorrq_u8((uint8x16_t)vcgtq_s8(vcmp, vreinterpretq_s8_u8(veorq_u8(v, vbias))),
                  vceqq_u8(v, vq)),
         vceqq_u8(v, vbs));
       if (neon_movemask(esc) != 0) return 0;
@@ -1897,8 +1897,8 @@ struct JSONEncoder {
       if (wide_tail_ok && (reinterpret_cast<uintptr_t>(data + i) & 4095) <= 4096 - 16) {
         const uint8x16_t v = vld1q_u8(reinterpret_cast<const uint8_t*>(data + i));
         const uint8x16_t esc = vorrq_u8(
-          vorrq_u8(vreinterpretq_u8_s8(vcgtq_s8(vdupq_n_s8(-96),
-                     vreinterpretq_s8_u8(veorq_u8(v, vdupq_n_u8(0x80))))),
+          vorrq_u8((uint8x16_t)vcgtq_s8(vdupq_n_s8(-96),
+                     vreinterpretq_s8_u8(veorq_u8(v, vdupq_n_u8(0x80)))),
                    vceqq_u8(v, vdupq_n_u8('"'))),
           vceqq_u8(v, vdupq_n_u8('\\')));
         if (neon_movemask(esc) & ((1u << r) - 1)) return 0;
