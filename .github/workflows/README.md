@@ -46,8 +46,9 @@ This directory contains the CI/CD workflows for the Glazer project.
    - Checks if version is already tagged
    - Outputs version and commit hash
 
-2. **build-nifs** - Build pre-compiled NIFs (runs in parallel, 3 platforms)
+2. **build-nifs** - Build pre-compiled NIFs (runs in parallel, 4 platforms)
    - **Linux x86_64**: Ubuntu + GCC 14
+   - **Linux ARM64**: Ubuntu ARM64 + GCC 14 (native runner, PGO-optimized)
    - **macOS ARM64**: macOS + Xcode
    - **Windows x86_64**: Windows + MinGW
    - Builds with `OPTIMIZE=1` for performance
@@ -101,13 +102,15 @@ erlang.yaml (main branch)
 
 release.yaml (triggered on new version)
 ├─ detect: Check for new version
-├─ build-nifs: Build 3 platform-specific NIFs
+├─ build-nifs: Build 4 platform-specific NIFs (in parallel)
 │  ├─ linux-x86_64: glazer-linux-x86_64.so
+│  ├─ linux-aarch64: glazer-linux-aarch64.so
 │  ├─ macos-arm64: glazer-macos-arm64.so
 │  └─ windows-x86_64: glazer-windows-x86_64.dll
 ├─ create-tag: Tag commit with version
 ├─ create-github-release:
 │  ├─ Download all NIF artifacts
+│  ├─ Gzip each NIF
 │  └─ Attach to GitHub release
 └─ publish-to-hex: Push to Hex.pm
 ```

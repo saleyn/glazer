@@ -6,7 +6,8 @@ This document describes how pre-compiled NIFs are built, distributed, and used i
 
 As part of the release process, Glazer automatically builds and distributes pre-compiled NIFs (Native Implemented Functions) for multiple platforms:
 
-- **Linux x86_64** (compiled with GCC 14)
+- **Linux x86_64** (compiled with GCC 14 on Ubuntu)
+- **Linux ARM64** (compiled with GCC 14 on Ubuntu ARM64 runner)
 - **macOS ARM64** (Apple Silicon, compiled with Xcode)
 - **Windows x86_64** (compiled with MinGW)
 

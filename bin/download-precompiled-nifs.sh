@@ -11,7 +11,7 @@
 # Examples:
 #   ./bin/download-precompiled-nifs.sh 1.2.6                # Detect dir, use specific version
 #   ./bin/download-precompiled-nifs.sh 1.2.6 ./priv         # Explicit version and directory
-#   ./bin/download-precompiled-nifs.sh                       # Auto-detect version and use priv/
+#   ./bin/download-precompiled-nifs.sh                      # Auto-detect version and use priv/
 
 set -euo pipefail
 
