@@ -147,11 +147,12 @@ jobs:
       - name: Build NIF (Windows)
         if: matrix.runner == 'windows-2022'
         shell: msys2 {0}
-        run: make nif OPTIMIZE=1 STATIC_PCRE2=1
+        run: make nif OPTIMIZE=1 STATIC_PCRE2=0
 
-      - name: Check NIF capabilities
+      - name: Check NIF capabilities (Linux/macOS)
+        if: matrix.runner != 'windows-2022'
         run: |
-          erl -pa priv -noshell -eval "io:format(\"NIF Build Info: ~p~n\", [glazer:info()])" -s init stop
+          erl -pa _build/default/lib/glazer/ebin -noshell -eval "io:format(\"NIF Build Info: ~p~n\", [glazer:info()])" -s init stop
 
       - name: Prepare NIF artifact
         if: matrix.runner != 'windows-2022'

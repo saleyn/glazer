@@ -1110,7 +1110,8 @@ nested_quantifier_policy_test() ->
   Flat = glazer_schema:compile(#{pattern => <<"^(ab)+$">>}),
   {ok, {schema, S}} = Flat,
   ok = glazer_schema:validate(S, <<"abab">>),
-  case maps:get(regex_engine, glazer:info()) of
+  {Engine, _} = maps:get(regex_engine, glazer:info()),
+  case Engine of
     srell ->
       ?assertMatch({error, <<"invalid regex pattern: nested quantifier", _/binary>>}, Nested);
     pcre2 ->

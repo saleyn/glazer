@@ -348,11 +348,13 @@ compile_schema_file_errors_test() ->
 %% info/0 return types
 
 info_returns_binary_optimization_test() ->
-  #{optimization := Opt, regex_engine := Engine, pgo := Pgo,
+  #{optimization := Opt, regex_engine := RegexInfo, pgo := Pgo,
     version := V, app_version := AV} = glazer:info(),
+  {Engine, Linking} = RegexInfo,
   ?assert(is_binary(Opt)),
   ?assert(lists:member(Opt, [~"none", ~"O1", ~"O2", ~"O3"])),
   ?assert(lists:member(Engine, [pcre2, srell])),
+  ?assert(lists:member(Linking, [static, dynamic])),
   ?assert(is_boolean(Pgo)),
   ?assert(is_binary(V)),
   ?assert(is_binary(AV)).

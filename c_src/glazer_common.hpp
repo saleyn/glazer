@@ -908,21 +908,22 @@ inline const char* find_escape_pos(const char* p, const char* end) noexcept
   [[maybe_unused]] const char* const start = p;  // used only by the SSE2 tail below
 #if defined(__ARM_NEON) || defined(__ARM_NEON__)
   {
-    const uint8x16_t vq    = vdupq_n_u8('"');
-    const uint8x16_t vbs   = vdupq_n_u8('\\');
-    const uint8x16_t vbias = vdupq_n_u8(0x80);
-    const uint8x16_t vcmp  = vdupq_n_u8(0xA0);
+    const uint8x16_t vq     = vdupq_n_u8('"');
+    const uint8x16_t vbs    = vdupq_n_u8('\\');
+    const uint8x16_t vbias  = vdupq_n_u8(0x80);
+    const uint8x16_t vcmp   = vdupq_n_u8(0xA0);
     while (p + 16 <= end) {
-      uint8x16_t v      = vld1q_u8(reinterpret_cast<const uint8_t*>(p));
-      uint8x16_t biased = veorq_u8(v, vbias);
-      uint8x16_t hit    = vorrq_u8(vorrq_u8(
-        vreinterpretq_u8_s8(vcgtq_s8(vreinterpretq_s8_u8(vcmp),
-                                     vreinterpretq_s8_u8(biased))),
-        vceqq_u8(v, vq)),
-        vceqq_u8(v, vbs));
-      uint64x2_t h64 = vreinterpretq_u64_u8(hit);
-      uint64_t   lo  = vgetq_lane_u64(h64, 0);
-      uint64_t   hi  = vgetq_lane_u64(h64, 1);
+      uint8x16_t v          = vld1q_u8(reinterpret_cast<const uint8_t*>(p));
+      uint8x16_t biased     = veorq_u8(v, vbias);
+      int8x16_t  cmp_s8     = vreinterpretq_s8_u8(vcmp);
+      int8x16_t  bias_s8    = vreinterpretq_s8_u8(biased);
+      int8x16_t  cmp_gt     = vcgtq_s8(cmp_s8, bias_s8);
+      uint8x16_t cmp_result = vreinterpretq_u8_s8(cmp_gt);
+      uint8x16_t hit        = vorrq_u8(vorrq_u8(cmp_result, vceqq_u8(v, vq)),
+                                       vceqq_u8(v, vbs));
+      uint64x2_t h64        = vreinterpretq_u64_u8(hit);
+      uint64_t   lo         = vgetq_lane_u64(h64, 0);
+      uint64_t   hi         = vgetq_lane_u64(h64, 1);
       if (lo | hi) {
         if (lo) return p + (__builtin_ctzll(lo) >> 3);
         return p + 8 + (__builtin_ctzll(hi) >> 3);
@@ -938,9 +939,9 @@ inline const char* find_escape_pos(const char* p, const char* end) noexcept
     const __m256i vbias = _mm256_set1_epi8(-128);
     const __m256i vcmp  = _mm256_set1_epi8(-96);
     while (p + 32 <= end) {
-      __m256i  v      = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(p));
-      __m256i  biased = _mm256_xor_si256(v, vbias);
-      uint32_t mask   = (uint32_t)_mm256_movemask_epi8(_mm256_or_si256(_mm256_or_si256(
+      __m256i  v        = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(p));
+      __m256i  biased   = _mm256_xor_si256(v, vbias);
+      uint32_t mask     = (uint32_t)_mm256_movemask_epi8(_mm256_or_si256(_mm256_or_si256(
         _mm256_cmpgt_epi8(vcmp, biased),
         _mm256_cmpeq_epi8(v, vq)),
         _mm256_cmpeq_epi8(v, vbs)));
@@ -956,9 +957,9 @@ inline const char* find_escape_pos(const char* p, const char* end) noexcept
     const __m128i vbias = _mm_set1_epi8(-128);
     const __m128i vcmp  = _mm_set1_epi8(-96);
     while (p + 16 <= end) {
-      __m128i  v      = _mm_loadu_si128(reinterpret_cast<const __m128i*>(p));
-      __m128i  biased = _mm_xor_si128(v, vbias);
-      unsigned mask   = (unsigned)_mm_movemask_epi8(_mm_or_si128(_mm_or_si128(
+      __m128i  v        = _mm_loadu_si128(reinterpret_cast<const __m128i*>(p));
+      __m128i  biased   = _mm_xor_si128(v, vbias);
+      unsigned mask     = (unsigned)_mm_movemask_epi8(_mm_or_si128(_mm_or_si128(
         _mm_cmpgt_epi8(vcmp, biased),
         _mm_cmpeq_epi8(v, vq)),
         _mm_cmpeq_epi8(v, vbs)));
@@ -973,17 +974,18 @@ inline const char* find_escape_pos(const char* p, const char* end) noexcept
     const uint8x16_t vbs   = vdupq_n_u8('\\');
     const uint8x16_t vbias = vdupq_n_u8(0x80);
     const uint8x16_t vcmp  = vdupq_n_u8(0xA0);
-    const char* w = end - 16;
-    uint8x16_t v      = vld1q_u8(reinterpret_cast<const uint8_t*>(w));
-    uint8x16_t biased = veorq_u8(v, vbias);
-    uint8x16_t hit    = vorrq_u8(vorrq_u8(
-      vreinterpretq_u8_s8(vcgtq_s8(vreinterpretq_s8_u8(vcmp),
-                                   vreinterpretq_s8_u8(biased))),
-      vceqq_u8(v, vq)),
-      vceqq_u8(v, vbs));
-    uint64x2_t h64 = vreinterpretq_u64_u8(hit);
-    uint64_t   lo  = vgetq_lane_u64(h64, 0);
-    uint64_t   hi  = vgetq_lane_u64(h64, 1);
+    const char*      w     = end - 16;
+    uint8x16_t v           = vld1q_u8(reinterpret_cast<const uint8_t*>(w));
+    uint8x16_t biased      = veorq_u8(v, vbias);
+    int8x16_t cmp_s8       = vreinterpretq_s8_u8(vcmp);
+    int8x16_t bias_s8      = vreinterpretq_s8_u8(biased);
+    int8x16_t cmp_gt       = vcgtq_s8(cmp_s8, bias_s8);
+    uint8x16_t cmp_result  = vreinterpretq_u8_s8(cmp_gt);
+    uint8x16_t hit         = vorrq_u8(vorrq_u8(cmp_result, vceqq_u8(v, vq)),
+                                      vceqq_u8(v, vbs));
+    uint64x2_t h64         = vreinterpretq_u64_u8(hit);
+    uint64_t   lo          = vgetq_lane_u64(h64, 0);
+    uint64_t   hi          = vgetq_lane_u64(h64, 1);
     if (lo | hi) {
       const char* found = lo ? w + (__builtin_ctzll(lo) >> 3)
                              : w + 8 + (__builtin_ctzll(hi) >> 3);
@@ -993,14 +995,14 @@ inline const char* find_escape_pos(const char* p, const char* end) noexcept
   }
 #elif defined(__SSE2__)
   if (end - start >= 16 && p < end) {
-    const __m128i vq    = _mm_set1_epi8('"');
-    const __m128i vbs   = _mm_set1_epi8('\\');
-    const __m128i vbias = _mm_set1_epi8(-128);
-    const __m128i vcmp  = _mm_set1_epi8(-96);
-    const char* w = end - 16;
-    __m128i  v      = _mm_loadu_si128(reinterpret_cast<const __m128i*>(w));
-    __m128i  biased = _mm_xor_si128(v, vbias);
-    unsigned mask   = (unsigned)_mm_movemask_epi8(_mm_or_si128(_mm_or_si128(
+    const __m128i vq     = _mm_set1_epi8('"');
+    const __m128i vbs    = _mm_set1_epi8('\\');
+    const __m128i vbias  = _mm_set1_epi8(-128);
+    const __m128i vcmp   = _mm_set1_epi8(-96);
+    const char*   w      = end - 16;
+    __m128i       v      = _mm_loadu_si128(reinterpret_cast<const __m128i*>(w));
+    __m128i       biased = _mm_xor_si128(v, vbias);
+    unsigned      mask   = (unsigned)_mm_movemask_epi8(_mm_or_si128(_mm_or_si128(
       _mm_cmpgt_epi8(vcmp, biased),
       _mm_cmpeq_epi8(v, vq)),
       _mm_cmpeq_epi8(v, vbs)));
@@ -1028,7 +1030,7 @@ namespace datetime {
   inline int64_t days_from_civil(int64_t y, unsigned m, unsigned d)
   {
     y -= m <= 2;
-    const int64_t era = (y >= 0 ? y : y - 399) / 400;
+    const int64_t  era = (y >= 0 ? y : y - 399) / 400;
     const unsigned yoe = static_cast<unsigned>(y - era * 400);          // [0, 399]
     const unsigned doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1; // [0, 365]
     const unsigned doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;          // [0, 146096]
