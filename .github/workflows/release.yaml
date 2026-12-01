@@ -110,12 +110,12 @@ jobs:
         if: startsWith(matrix.runner, 'ubuntu-')
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends curl gnupg lsb-release cmake gcc-14 g++-14
+          sudo apt-get install -y --no-install-recommends curl gnupg lsb-release cmake gcc-14 g++-14 libpcre2-dev libjq-dev
 
       - name: Setup build environment (macOS)
         if: matrix.runner == 'macos-latest'
         run: |
-          brew install cmake libyaml
+          brew install cmake libyaml pcre2 jq
           echo "CPATH=$(brew --prefix libyaml)/include" >> $GITHUB_ENV
           echo "LIBRARY_PATH=$(brew --prefix libyaml)/lib" >> $GITHUB_ENV
 
@@ -128,6 +128,8 @@ jobs:
           path-type: inherit
           install: >-
             mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-pcre2
+            mingw-w64-ucrt-x86_64-jq
             make
 
       - name: Install Erlang/OTP
@@ -139,12 +141,12 @@ jobs:
 
       - name: Build NIF (Linux/macOS)
         if: matrix.runner != 'windows-2022'
-        run: make nif OPTIMIZE=1
+        run: make nif OPTIMIZE=1 STATIC_PCRE2=1
 
       - name: Build NIF (Windows)
         if: matrix.runner == 'windows-2022'
         shell: msys2 {0}
-        run: make nif OPTIMIZE=1
+        run: make nif OPTIMIZE=1 STATIC_PCRE2=1
 
       - name: Prepare NIF artifact
         if: matrix.runner != 'windows-2022'
@@ -171,6 +173,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: [detect]
     if: needs.detect.outputs.should_tag == 'true'
+    environment: production
 
     steps:
       - name: Checkout code
@@ -201,6 +204,7 @@ jobs:
     name: Create GitHub Release
     runs-on: ubuntu-latest
     needs: [detect, create-tag, build-nifs]
+    environment: production
     permissions:
       contents: write
 

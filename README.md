@@ -91,7 +91,7 @@ Full documentation: [see hexdocs](https://glazer.hexdocs.pm/).
 
 ```erlang
 {deps, [
-  {glazer, "~> 1.0"}
+  {glazer, "~> 1.3"}
 ]}.
 ```
 
@@ -104,15 +104,20 @@ instruction:
 ```elixir
 def deps do
   [
-    {:glazer, "~> 1.0", manager: :mix}
+    {:glazer, "~> 1.3", manager: :mix}
   ]
 end
 ```
 
 **Pre-compiled NIFs**: Starting with version 1.2.7, Glazer includes pre-compiled NIFs for
-Linux x86_64, macOS ARM64, and Windows x86_64. These are automatically used during installation
-when available, skipping the compilation step (~9x faster builds). See [Precompiled NIFs](guides/precompiled-nifs.md)
+Linux x86_64, Linux ARM64, macOS ARM64, and Windows x86_64. These are automatically used during installation
+when available, skipping the compilation step (~9x faster builds). Precompiled NIFs have all native dependencies
+(PCRE2 for schema validation) statically linked for maximum portability. See [Precompiled NIFs](guides/precompiled-nifs.md)
 for details.
+
+**Note on optional jq support**: JSON query support (`glazer:json_query/2`) uses runtime dynamic loading of libjq.so.
+If libjq is installed on your system, json_query/2 works automatically. If not, it returns `{error, jq_not_available}`.
+All other features (JSON/YAML/CSV encoding/decoding, schema validation) work without libjq.
 
 ### [Building](#table-of-contents)
 

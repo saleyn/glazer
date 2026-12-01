@@ -71,26 +71,45 @@ else
   LINK_FLAGS :=
 endif
 
-# Optional jq support (glazer:json_query/2) — detected via a compile+link
-# probe since most distros don't ship a jq.pc pkg-config file. Falls back
-# to pkg-config first in case a future libjq release adds one.
-# Note: the hash must be kept in a variable so Make doesn't treat it as a
-# comment character when it expands the $(shell ...) line.
+# Optional jq support (glazer:json_query/2) — now uses runtime dynamic loading.
+# libjq.so is loaded at module initialization via dlopen(). If libjq is not
+# available on the system, json_query/2 returns {error, jq_not_available}.
+# This allows precompiled NIFs to work with or without libjq installed.
+# Always compile jq support when jq.h is available; runtime will decide if it's usable.
 HASH    := \#
 HAVE_JQ := $(shell pkg-config --exists jq 2>/dev/null && echo 1 || \
   (printf '$(HASH)include <jq.h>\nint main(){jq_init();return 0;}\n' | \
-   $(CXX) -xc++ - -ljq -o /dev/null >/dev/null 2>&1 && echo 1 || echo 0))
+   $(CXX) -xc++ - -o /dev/null >/dev/null 2>&1 && echo 1 || echo 0))
 ifeq ($(HAVE_JQ),1)
   CXXFLAGS += -DGLAZER_HAVE_JQ
-  LDFLAGS  += -ljq
+  # Note: NO linking! (-ljq is omitted; jq is loaded at runtime via dlopen in glazer_jq_loader.hpp)
 endif
 
 # Optional PCRE2 (schema regular expressions). Without it, glazer_regex.hpp
 # uses the SRELL header fetched into vendors/srell.
+#
+# For precompiled NIFs (release builds), statically link PCRE2 to avoid runtime
+# dependency on system libpcre2-8.so. For dev/test builds, use dynamic linking.
+# Set STATIC_PCRE2=1 to force static linking; unset to auto-detect based on profile.
 HAVE_PCRE2 := $(shell pkg-config --exists libpcre2-8 2>/dev/null && echo 1 || echo 0)
 ifeq ($(HAVE_PCRE2),1)
   CXXFLAGS += -DGLAZER_HAVE_PCRE2 $(shell pkg-config --cflags libpcre2-8)
-  LDFLAGS  += $(shell pkg-config --libs libpcre2-8)
+
+  # Static link PCRE2 for release/precompiled builds, dynamic for dev/test
+  # For release builds, try static linking; if not available, falls back to dynamic
+  STATIC_PCRE2 ?= $(if $(PROD_PROFILE),1,0)
+  ifeq ($(STATIC_PCRE2),1)
+    # Use absolute path to static library. If not found, fall back to dynamic linking.
+    PCRE2_STATIC := $(shell pkg-config --variable libdir libpcre2-8)/libpcre2-8.a
+    ifeq ($(shell [ -f "$(PCRE2_STATIC)" ] && echo 1 || echo 0),1)
+      LDFLAGS  += $(PCRE2_STATIC)
+    else
+      # Fallback: dynamic linking if static library not found
+      LDFLAGS  += $(shell pkg-config --libs libpcre2-8)
+    endif
+  else
+    LDFLAGS  += $(shell pkg-config --libs libpcre2-8)
+  endif
 endif
 
 # SRELL: header-only regex fallback (glazer_regex.hpp), used only when PCRE2 is

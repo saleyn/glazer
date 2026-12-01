@@ -74,6 +74,42 @@ The `create-github-release` job:
 - Attaches gzipped NIFs to the GitHub release
 - Lists included NIFs in the release summary
 
+## Runtime Dependencies
+
+Precompiled NIFs are built with **static PCRE2 linking** (`STATIC_PCRE2=1`), which embeds the PCRE2 library
+directly into the `.so`/`.dll`. This means:
+
+- **No runtime dependency on system `libpcre2-8`** — the precompiled NIF is completely self-contained
+- **Portable across distributions** — works on any Linux with glibc, regardless of PCRE2 version installed
+- **Slightly larger binary** (~1.5 MB stripped for Linux x86_64, vs 927 KB with dynamic linking), but still smaller than SRELL
+
+**Development builds** (when compiling Glazer directly) use dynamic PCRE2 linking by default for faster compilation.
+Release builds automatically enable static linking via `STATIC_PCRE2=1`.
+
+### Optional jq Support
+
+**JSON query support (`glazer:json_query/2`)** uses **runtime dynamic loading** of libjq.so:
+
+- **If libjq.so is installed** on your system: `json_query/2` works automatically
+- **If libjq.so is not installed**: `json_query/2` returns `{error, jq_not_available}`
+- **All other features** (JSON/YAML/CSV, schema validation) work regardless of libjq
+
+This means precompiled NIFs have **zero** external dependencies while still supporting jq filters when the system library is available.
+
+To enable jq support:
+```bash
+# Linux (Arch)
+pacman -S jq
+
+# Linux (Ubuntu/Debian)
+apt-get install libjq1
+
+# macOS
+brew install jq
+```
+
+Precompiled NIFs always include full schema validation support via the statically-linked PCRE2 library.
+
 ## Usage Examples
 
 ### Elixir / Mix
