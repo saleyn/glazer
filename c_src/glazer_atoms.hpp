@@ -163,6 +163,9 @@ extern ERL_NIF_TERM AM_REGEX_ERROR;
 extern ERL_NIF_TERM AM_REGEX_ENGINE;
 extern ERL_NIF_TERM AM_PCRE2;
 extern ERL_NIF_TERM AM_SRELL;
+extern ERL_NIF_TERM AM_STATIC;
+extern ERL_NIF_TERM AM_DYNAMIC;
+extern ERL_NIF_TERM AM_JQ_SUPPORT;
 
 // The runtime null value (configurable via NIF load)
 extern ERL_NIF_TERM am_null;

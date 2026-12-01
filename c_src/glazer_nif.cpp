@@ -29,6 +29,9 @@ ErlNifResourceType* SCHEMA_RESOURCE_TYPE = nullptr;
 #ifndef GLAZER_PGO
 #define GLAZER_PGO 0
 #endif
+#ifndef STATIC_PCRE2
+#define STATIC_PCRE2 0
+#endif
 
 namespace {
   #if (GLAZER_PGO == 1)
@@ -51,18 +54,33 @@ ERL_NIF_TERM nif_info(ErlNifEnv* env, int argc, const ERL_NIF_TERM argv[])
   // "none", "O1", "O2" or "O3", as a binary
   auto opt = [=]() { return make_binary(env, std::string_view(GLAZER_OPT_LEVEL)); };
 
+  #ifdef GLAZER_HAVE_JQ
+  bool jq_available = g_jq_loader.available();
+  #else
+  bool jq_available = false;
+  #endif
+
+  ERL_NIF_TERM regex_term;
+  if (strcmp(SchemaRegex::engine(), "pcre2") == 0) {
+    ERL_NIF_TERM linking = (STATIC_PCRE2 == 1) ? AM_STATIC : AM_DYNAMIC;
+    regex_term = enif_make_tuple2(env, AM_PCRE2, linking);
+  } else {
+    regex_term = enif_make_tuple2(env, AM_SRELL, AM_STATIC);
+  }
+
   ERL_NIF_TERM keys[]   = { AM_VERSION, AM_APP_VERSION, AM_PGO, AM_OPTIMIZATION,
-                            AM_REGEX_ENGINE };
+                            AM_REGEX_ENGINE, AM_JQ_SUPPORT };
   ERL_NIF_TERM values[] = {
     make_binary(env, std::string_view(GLAZER_VERSION)),
     make_binary(env, std::string_view(GLAZER_APP_VERSION)),
     GLAZER_PGO ? AM_TRUE : AM_FALSE,
     opt(),
-    strcmp(SchemaRegex::engine(), "pcre2") == 0 ? AM_PCRE2 : AM_SRELL
+    regex_term,
+    jq_available ? AM_TRUE : AM_FALSE
   };
 
   ERL_NIF_TERM map;
-  enif_make_map_from_arrays(env, keys, values, 5, &map);
+  enif_make_map_from_arrays(env, keys, values, 6, &map);
   return map;
 }
 

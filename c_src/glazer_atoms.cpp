@@ -134,6 +134,9 @@ ERL_NIF_TERM AM_REGEX_ERROR;
 ERL_NIF_TERM AM_REGEX_ENGINE;
 ERL_NIF_TERM AM_PCRE2;
 ERL_NIF_TERM AM_SRELL;
+ERL_NIF_TERM AM_STATIC;
+ERL_NIF_TERM AM_DYNAMIC;
+ERL_NIF_TERM AM_JQ_SUPPORT;
 ERL_NIF_TERM am_null;
 
 void init_atoms(ErlNifEnv* env)
@@ -265,6 +268,9 @@ void init_atoms(ErlNifEnv* env)
   AM_REGEX_ENGINE              = enif_make_atom(env, "regex_engine");
   AM_PCRE2                     = enif_make_atom(env, "pcre2");
   AM_SRELL                     = enif_make_atom(env, "srell");
+  AM_STATIC                    = enif_make_atom(env, "static");
+  AM_DYNAMIC                   = enif_make_atom(env, "dynamic");
+  AM_JQ_SUPPORT                = enif_make_atom(env, "jq_support");
   AM_CONTAINS_FAILED           = enif_make_atom(env, "contains_failed");
 
   am_null                      = AM_NULL;

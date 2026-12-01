@@ -256,12 +256,15 @@ Return build information about the loaded NIF library:
 ```erlang
 1> glazer:info().
 #{app_version => <<"0.5.9">>, version => <<"0.5.9-3-abc123">>,
-  pgo => true, optimization => <<"O3">>, regex_engine => pcre2}
+  pgo => true, optimization => <<"O3">>,
+  regex_engine => {pcre2, static} | {pcre2, dynamic} | {srell, static},
+  jq_support => true}
 ```
 """.
 -spec info() -> #{app_version => binary(), version => binary(),
                    pgo => boolean(), optimization => binary(),
-                   regex_engine => pcre2 | srell}.
+                   regex_engine => {pcre2, static | dynamic} | {srell, static},
+                   jq_support => boolean()}.
 info() ->
   nif_info().
 

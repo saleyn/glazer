@@ -24,6 +24,26 @@ defmodule Glazer do
   ```
   """
 
+  @typedoc """
+  Build information returned by `info/0`.
+
+  - `app_version`: Release version from `src/glazer.app.src`
+  - `version`: Full version including git commit hash
+  - `pgo`: Whether Profile-Guided Optimization was used
+  - `optimization`: Optimization level (O0, O1, O2, O3, or none)
+  - `regex_engine`: Regex engine used for schema validation: `{:pcre2, :static}`,
+    `{:pcre2, :dynamic}`, or `{:srell, :static}`
+  - `jq_support`: Whether libjq is available for `Glazer.JSON.query/2`
+  """
+  @type info :: %{
+    app_version: binary,
+    version: binary,
+    pgo: boolean,
+    optimization: binary,
+    regex_engine: {:pcre2, :static | :dynamic} | {:srell, :static},
+    jq_support: boolean
+  }
+
   @doc """
   Encode an integer to its decimal string form. Raises `ArgumentError` when
   `int` is not an integer.
@@ -53,4 +73,35 @@ defmodule Glazer do
       {:error, why} -> raise Glazer.ParseError, message: to_string(why)
     end
   end
+
+  @doc """
+  Return build and runtime information about the loaded Glazer NIF.
+
+  Returns a map with:
+  - `app_version`: Release version from `src/glazer.app.src`
+  - `version`: Full version including git commit hash
+  - `pgo`: Whether Profile-Guided Optimization was used
+  - `optimization`: Optimization level (O0, O1, O2, O3, or none)
+  - `regex_engine`: Schema validation engine and linking:
+    - `{:pcre2, :static}`: PCRE2 statically linked
+    - `{:pcre2, :dynamic}`: PCRE2 dynamically linked
+    - `{:srell, :static}`: SRELL statically linked (always static)
+  - `jq_support`: Whether libjq.so is loaded and available for queries
+
+  ## Example
+
+  ```elixir
+  iex> Glazer.info()
+  %{
+    app_version: "1.3.0",
+    version: "1.3.0-42-g1a2b3c",
+    pgo: false,
+    optimization: "O1",
+    regex_engine: {:pcre2, :static},
+    jq_support: false
+  }
+  ```
+  """
+  @spec info() :: info
+  def info, do: :glazer.info()
 end

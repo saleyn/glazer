@@ -128,6 +128,7 @@ jobs:
           path-type: inherit
           install: >-
             mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-crt-git
             mingw-w64-ucrt-x86_64-pcre2
             mingw-w64-ucrt-x86_64-jq
             make
@@ -147,6 +148,10 @@ jobs:
         if: matrix.runner == 'windows-2022'
         shell: msys2 {0}
         run: make nif OPTIMIZE=1 STATIC_PCRE2=1
+
+      - name: Check NIF capabilities
+        run: |
+          erl -pa priv -noshell -eval "io:format(\"NIF Build Info: ~p~n\", [glazer:info()])" -s init stop
 
       - name: Prepare NIF artifact
         if: matrix.runner != 'windows-2022'
