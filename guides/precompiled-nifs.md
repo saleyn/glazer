@@ -41,11 +41,10 @@ This ensures:
 When building as a dependency, the download script (`bin/download-precompiled-nifs.sh`):
 
 1. **Detects platform**: Identifies OS and architecture
-2. **Reads version**: Extracts version from `src/glazer.app.src` (or uses provided argument)
-3. **Queries GitHub**: Calls GitHub API to find release with that version
-4. **Locates NIF**: Searches for the matching platform-specific gzipped NIF file (`.so.gz` or `.dll.gz`)
-5. **Downloads & extracts**: Downloads gzipped archive and decompresses it (~70-80% size reduction)
-6. **Places**: Puts extracted NIF in `priv/glazer.so` or `priv/glazer.dll`
+2. **Queries GitHub**: Calls the GitHub API for the **latest published release** (or the release tag given as an argument)
+3. **Locates NIF**: Searches that release for the platform-specific gzipped NIF built for the running OTP release, or the highest older OTP release (a NIF built on OTP N loads on OTP N and newer, never on older runtimes). If none exists, the build compiles from source.
+4. **Downloads & extracts**: Downloads gzipped archive and decompresses it (~70-80% size reduction)
+5. **Places**: Puts extracted NIF in `priv/glazer.so` or `priv/glazer.dll`
 
 If any step fails, the build automatically falls back to source compilation.
 
@@ -210,7 +209,7 @@ To manually download precompiled NIF for the current platform:
 # Download to custom directory
 ./bin/download-precompiled-nifs.sh 1.2.6 ./my-priv
 
-# Auto-detect version from src/glazer.app.src
+# Latest GitHub release (default)
 ./bin/download-precompiled-nifs.sh
 ```
 
@@ -255,11 +254,12 @@ For unsupported platforms, the build automatically compiles from source.
 Pre-compiled NIFs follow this naming scheme:
 
 ```
-glazer-{target}.{extension}
+glazer-{target}-otp{N}.{extension}.gz
 ```
 
 Where:
 - `{target}` is the platform identifier (see table above)
+- `{N}` is the OTP release the NIF was built on (for example `28` or `29`)
 - `{extension}` is the library extension:
   - `.so`: Linux and other Unix-like systems
   - `.dll`: Windows

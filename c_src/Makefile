@@ -153,7 +153,7 @@ ASAN     ?= 0
 # build this .so; GLAZER_APP_VERSION is the `vsn` from glazer.app.src;
 # GLAZER_OPT_LEVEL/GLAZER_PGO reflect the flags chosen below.
 GLAZER_VERSION     := $(shell git -C $(APP_DIR) describe --tags --dirty --always --abbrev=6 2>/dev/null | sed 's/g//; s/-dirty/*/')
-GLAZER_APP_VERSION := $(shell sed -nE 's/.*\{vsn, *"([^"]+)".*/\1/p' $(BASEDIR)/src/*.app.src | head -n1)
+GLAZER_APP_VERSION := $(shell sed -nE 's/.*\{vsn, *"([^"]+)".*/\1/p' $(BASEDIR)/src/glazer.app.src | head -n1)
 CXXFLAGS += -DGLAZER_VERSION='"$(GLAZER_VERSION)"' -DGLAZER_APP_VERSION='"$(GLAZER_APP_VERSION)"'
 
 # PGO choice. A prod profile gets PGO; dev and test builds don't. The profile
@@ -261,7 +261,7 @@ optimize:
 	  $(MAKE) PRIV_DIR=$(PRIV_DIR) OBJ_DIR=$(OBJ_DIR) OPTIMIZE=0 PGO=generate all; \
 	  if [ -z "$$REBAR_BUILD_DIR" ]; then cd $(BASEDIR) && SKIP_NIF_RECOMPILE=1 REBAR_BARE_COMPILER_OUTPUT_DIR=$(REBAR_BARE_COMPILER_OUTPUT_DIR) $(REBAR) $(COMPILE); fi; \
 	  echo "===> PGO step 2/3: collect profile data"; \
-	  ERL_LIBS= REBAR_BARE_COMPILER_OUTPUT_DIR=$(REBAR_BARE_COMPILER_OUTPUT_DIR) $(BASEDIR)/bin/pgo-profile.es; \
+	  ERL_LIBS= REBAR_BARE_COMPILER_OUTPUT_DIR=$(REBAR_BARE_COMPILER_OUTPUT_DIR) escript $(BASEDIR)/bin/pgo-profile.es; \
 	  if [ -n "$(IS_CLANG)" ]; then \
 	    echo "===> PGO step 2b/3: merge clang profile data ($(LLVM_PROFDATA))"; \
 	    if [ -f "$(PGO_DIR)/default.profdata" ]; then \

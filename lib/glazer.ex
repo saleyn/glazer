@@ -103,5 +103,5 @@ defmodule Glazer do
   ```
   """
   @spec info() :: info
-  def info, do: :glazer.info()
+  defdelegate info(), to: :glazer, as: :info
 end

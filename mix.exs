@@ -9,7 +9,7 @@ defmodule Glazer.MixProject do
       deps:                  deps(),
       aliases:               aliases(),
       language:              :erlang,
-      compilers:             [:make] ++ Mix.compilers(),
+      compilers:             Mix.compilers() ++ [:make],
       consolidate_protocols: consolidate_protocols(),
       elixirc_paths:         elixirc_paths(Mix.env()),
       # Exclude bench_*.ex files from compilation outside of :bench env

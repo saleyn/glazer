@@ -95,7 +95,7 @@ IO.puts("   ❌ Failed: #{failed_count}/#{length(test_results)}")
 
 if failed_count == 0 do
   IO.puts("\n✅ SUCCESS: Precompiled NIF works correctly!")
-  IO.puts("   ✓ NIF was downloaded from GitHub release (1.2.6)")
+  IO.puts("   ✓ NIF was downloaded from GitHub release (#{:glazer.info().app_version})")
   IO.puts("   ✓ All encoding/decoding tests passed")
   IO.puts("   ✓ Round-trip data verification successful")
   IO.puts("   ✓ Glazer.JSON API fully functional")

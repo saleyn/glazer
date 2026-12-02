@@ -96,6 +96,20 @@ jobs:
           make OPTIMIZE=1 PRIORITY=-20 N=5 bench-json 2>&1 | tee bench.txt
           sed -n '/^(numbers in/,/^$/{/===>/!p;}' bench.txt >> $GITHUB_STEP_SUMMARY
           echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
+      - name: Integration Test
+        # glazer falls back to a source build when its precompiled
+        # NIF download fails; the PGO profile step then runs before the Erlang
+        # beams exist and crashes. Skip PGO for this dependency build.
+        env:
+          GLAZER_PGO: "0"
+          # Authenticated GitHub API calls: unauthenticated runs hit the shared rate limit (403).
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cd integration
+          mix deps.get
+          mix deps.update glazer
+          mix compile
+          mix test
   macOS:
     name: OTP ${{ matrix.otp }} macos.${{ matrix.compiler.compiler }}
     runs-on: macos-latest
@@ -150,9 +164,17 @@ jobs:
           sed -n '/^(numbers in/,/^$/{/===>/!p;}' bench.txt >> $GITHUB_STEP_SUMMARY
           echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
       - name: Integration Test
+        # glazer 1.3.0 (Hex) falls back to a source build when its precompiled
+        # NIF download fails; the PGO profile step then runs before the Erlang
+        # beams exist and crashes. Skip PGO for this dependency build.
+        env:
+          GLAZER_PGO: "0"
+          # Authenticated GitHub API calls: unauthenticated runs hit the shared rate limit (403).
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           cd integration
           mix deps.get
+          mix deps.update glazer
           mix compile
           mix test
   windows:
@@ -216,3 +238,21 @@ jobs:
           make OPTIMIZE=1 N=5 bench-json 2>&1 | tee bench.txt
           sed -n '/^(numbers in/,/^$/{/===>/!p;}' bench.txt >> $GITHUB_STEP_SUMMARY
           echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
+      - name: Integration Test
+        # Run under msys2 like the other Windows steps: a source build started
+        # from the default (cmd.exe) shell gets an empty GLAZER_APP_VERSION,
+        # because the Makefile's sed pipeline does not run there.
+        shell: msys2 {0}
+        # glazer 1.3.0 (Hex) falls back to a source build when its precompiled
+        # NIF download fails; the PGO profile step then runs before the Erlang
+        # beams exist and crashes. Skip PGO for this dependency build.
+        env:
+          GLAZER_PGO: "0"
+          # Authenticated GitHub API calls: unauthenticated runs hit the shared rate limit (403).
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cd integration
+          mix deps.get
+          mix deps.update glazer
+          mix compile
+          mix test
