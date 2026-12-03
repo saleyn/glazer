@@ -42,29 +42,17 @@ test_results = Enum.map(test_cases, fn {name, data} ->
   IO.write("  #{String.pad_trailing(name, 25)} ")
 
   erlang_pass = try do
-    case :glazer_json.encode(data) do
-      {:ok, encoded} ->
-        case :glazer_json.decode(encoded) do
-          {:ok, decoded} -> decoded == data
-          {:error, _reason} -> false
-        end
-      {:error, _reason} ->
-        false
-    end
+    encoded = :glazer_json.encode(data)
+    decoded = :glazer_json.decode(encoded)
+    decoded == data
   rescue
     _e -> false
   end
 
   elixir_pass = try do
-    case Glazer.JSON.encode(data) do
-      {:ok, encoded} ->
-        case Glazer.JSON.decode(encoded) do
-          {:ok, decoded} -> decoded == data
-          {:error, _reason} -> false
-        end
-      {:error, _reason} ->
-        false
-    end
+    encoded = Glazer.JSON.encode!(data)
+    decoded = Glazer.JSON.decode!(encoded)
+    decoded == data
   rescue
     _e -> false
   end
@@ -95,7 +83,7 @@ IO.puts("   ❌ Failed: #{failed_count}/#{length(test_results)}")
 
 if failed_count == 0 do
   IO.puts("\n✅ SUCCESS: Precompiled NIF works correctly!")
-  IO.puts("   ✓ NIF was downloaded from GitHub release (#{:glazer.info().app_version})")
+  IO.puts("   ✓ NIF was downloaded from GitHub release (#{Glazer.info().app_version})")
   IO.puts("   ✓ All encoding/decoding tests passed")
   IO.puts("   ✓ Round-trip data verification successful")
   IO.puts("   ✓ Glazer.JSON API fully functional")

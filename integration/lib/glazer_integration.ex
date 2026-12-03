@@ -21,10 +21,11 @@ defmodule GlazerIntegration do
 
   Returns `{:ok, json_binary}` on success or `{:error, reason}` on failure.
   """
+  # def encode_json(term), do: Glazer.JSON.encode(term)
   def encode_json(term) do
-    {:ok, Glazer.JSON.encode!(term)}
+    {:ok, encode_json!(term)}
   rescue
-    _ -> {:error, :invalid_term}
+    e in ArgumentError -> {:error, Exception.message(e)}
   end
 
   @doc """
@@ -32,9 +33,7 @@ defmodule GlazerIntegration do
 
   Returns a JSON binary.
   """
-  def encode_json!(term) do
-    Glazer.JSON.encode!(term)
-  end
+  def encode_json!(term), do: Glazer.JSON.encode!(term)
 
   @doc """
   Decode a JSON string using Glazer.

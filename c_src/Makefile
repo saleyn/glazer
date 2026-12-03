@@ -160,13 +160,18 @@ CXXFLAGS += -DGLAZER_VERSION='"$(GLAZER_VERSION)"' -DGLAZER_APP_VERSION='"$(GLAZ
 # reaches this Makefile from rebar3 as the last component of REBAR_BUILD_DIR
 # (_build/prod), and from mix as MIX_ENV. Both carry through when glazer is
 # built as a dependency of a consuming project. GLAZER_PGO=1 or 0 overrides
-# this (CI sets 1). PGO is skipped on Windows (MinGW) by default: GCC mangles
-# the absolute profile directory (drive letter), so profile generation fails.
-# OPTIMIZE=1 still forces it there.
+# this. PGO is skipped for dependency builds (REBAR_BARE_COMPILER_OUTPUT_DIR set):
+# the profile workload (bin/pgo-profile.es) needs the glazer NIF and beams, which
+# do not exist yet when the NIF is compiled as a dependency. PGO is also skipped
+# on Windows (MinGW) by default: GCC mangles the absolute profile directory
+# (drive letter), so profile generation fails. OPTIMIZE=1 still forces it there.
 PROD_PROFILE := $(filter prod,$(REBAR_PROFILE) $(notdir $(REBAR_BUILD_DIR)) $(MIX_ENV))
+DEP_BUILD    := $(REBAR_BARE_COMPILER_OUTPUT_DIR)
 ifeq ($(GLAZER_PGO),1)
   PGO_WANTED := 1
 else ifeq ($(GLAZER_PGO),0)
+  PGO_WANTED := 0
+else ifneq (,$(DEP_BUILD))
   PGO_WANTED := 0
 else
   PGO_WANTED := $(if $(PROD_PROFILE),1,0)
