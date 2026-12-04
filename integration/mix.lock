@@ -1,4 +1,4 @@
 %{
-  "glazer": {:hex, :glazer, "1.3.2", "0e17991891adce4c6d3509d5ef0ffddc4282b8e9779359d96359f919d55e9c8d", [:rebar3], [], "hexpm", "3196c9ad2346e10843a7d832a9fda544df35bda67f13f599d10035971029752e"},
+  "glazer": {:hex, :glazer, "1.3.3", "87667ca5dc1d2fc7a693fd5db455f0079146b03227701244ec46318edf3d6244", [:rebar3], [], "hexpm", "5332ccb9aea860f3b45234a6e8e602c8798f8d769e4bde1e1f7b82b76292e8ab"},
   "jason": {:hex, :jason, "1.4.5", "2e3a008590b0b8d7388c20293e9dcc9cf3e5d642fd2a114e4cbbb52e595d940a", [:mix], [{:decimal, "~> 1.0 or ~> 2.0 or ~> 3.0", [hex: :decimal, repo: "hexpm", optional: true]}], "hexpm", "b0c823996102bcd0239b3c2444eb00409b72f6a140c1950bc8b457d836b30684"},
 }
