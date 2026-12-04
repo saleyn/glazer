@@ -95,7 +95,7 @@ jobs:
       - name: Check NIF capabilities (Linux/macOS)
         if: matrix.platform.os != 'windows'
         run: |
-          erl -pa _build/default/lib/glazer/ebin -noshell -eval "io:format(\"NIF Build Info: ~p~n\", [glazer:info()])" -s init stop
+          erl -pa _build/default/lib/glazer/ebin -noshell -eval "io:format(\"NIF Build Info:\n  ~p~n\", [glazer:info()])" -s init stop
 
       - name: Prepare NIF artifact
         if: matrix.platform.os != 'windows'
