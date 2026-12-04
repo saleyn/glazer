@@ -139,7 +139,7 @@ NIF_FILENAME="glazer-${PLATFORM}-otp${BEST_OTP}${NIF_EXT}"
 echo "===> Running OTP $RUNNING_OTP, selected $NIF_FILENAME"
 
 mkdir -p "$OUTPUT_DIR"
-echo "===> Downloading $NIF_COMPRESSED from $DOWNLOAD_URL"
+echo "===> Downloading $DOWNLOAD_URL"
 
 TEMP_GZ=$(mktemp)
 trap "rm -f '$TEMP_GZ'" EXIT

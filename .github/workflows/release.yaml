@@ -288,6 +288,7 @@ jobs:
     needs: [detect, create-github-release]
     permissions:
       contents: read
+    environment: production
 
     steps:
       - name: Checkout code

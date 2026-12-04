@@ -18,7 +18,10 @@ ifeq (,$(findstring j,$(MAKEFLAGS)))
   ifeq ($(strip $(JOBS)),)
     JOBS := 1
   endif
-  MAKEFLAGS += -j$(JOBS)
+  # Not added to MAKEFLAGS: that would pass -j to every child make, including the
+  # rebar3 compile hook, which makes GNU make warn and disable the jobserver.
+  # Sub-makes of c_src get it explicitly via $(PARALLEL) instead.
+  PARALLEL := -j$(JOBS)
 endif
 
 PRIV_DIR ?= $(if $(REBAR_BARE_COMPILER_OUTPUT_DIR),$(REBAR_BARE_COMPILER_OUTPUT_DIR)/priv,$(abspath priv))
@@ -97,7 +100,7 @@ release: deps
 	@$(REBAR) as prod compile
 
 info:
-	@$(MAKE) -C c_src $@
+	@$(MAKE) $(PARALLEL) -C c_src $@
 
 nif:
 	@if [ -n "$(SKIP_NIF_RECOMPILE)" ]; then \
@@ -108,7 +111,7 @@ nif:
 	    echo "===> Using precompiled NIF"; \
 	  else \
 	    echo "===> No precompiled NIF available, building from source..."; \
-	    $(MAKE) $(if $(VERBOSE),,-s) -C c_src OPTIMIZE=$(OPTIMIZE) PRIV_DIR=$(PRIV_DIR) compile; \
+	    $(MAKE) $(PARALLEL) $(if $(VERBOSE),,-s) -C c_src OPTIMIZE=$(OPTIMIZE) PRIV_DIR=$(PRIV_DIR) compile; \
 	  fi; \
 	else \
 	  if [ -n "$(REBAR_BARE_COMPILER_OUTPUT_DIR)" ] && [ -n "$(SKIP_PRECOMPILED_NIF)" ]; then \
@@ -116,7 +119,7 @@ nif:
 	  elif [ -z "$(REBAR_BARE_COMPILER_OUTPUT_DIR)" ]; then \
 	    echo "===> Building standalone/development, compiling NIF from source"; \
 	  fi; \
-	  $(MAKE) $(if $(VERBOSE),,-s) -C c_src OPTIMIZE=$(OPTIMIZE) PRIV_DIR=$(PRIV_DIR) compile; \
+	  $(MAKE) $(PARALLEL) $(if $(VERBOSE),,-s) -C c_src OPTIMIZE=$(OPTIMIZE) PRIV_DIR=$(PRIV_DIR) compile; \
 	fi
 
 clean:
@@ -175,7 +178,7 @@ check:
 	@$(REBAR) dialyzer
 
 memcheck:
-	@$(MAKE) -C c_src ASAN=1 $(if $(VERBOSE),VERBOSE=1 )$@
+	@$(MAKE) $(PARALLEL) -C c_src ASAN=1 $(if $(VERBOSE),VERBOSE=1 )$@
 
 doc docs:
 	@mix docs 2>&1 | grep -v "using single-quoted strings" \
@@ -295,7 +298,7 @@ endif
 # Skip PGO when building as a dependency (pgo-profile.es won't be available in Hex distributions)
 # Profile-guided optimisation: let c_src/Makefile handle the decision
 optimize:
-	@$(MAKE) -C c_src PRIV_DIR=$(PRIV_DIR) $@
+	@$(MAKE) $(PARALLEL) -C c_src PRIV_DIR=$(PRIV_DIR) $@
 
 deps: mix.lock
 
