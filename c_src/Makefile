@@ -182,6 +182,13 @@ else
   PGO_DEFAULT := $(PGO_WANTED)
 endif
 
+# CPU target for the optimised NIF. -march=native is not used: a NIF built on a
+# CI runner with AVX-512 can emit AVX-512 instructions, which crash (SIGILL) on
+# CPUs without AVX-512. On x86-64 the default is the x86-64-v2 baseline
+# (SSE4.2/POPCNT, no AVX), which runs on any x86-64 CPU from about 2009 on.
+# Override with GLAZER_MARCH=... (e.g. -march=x86-64-v3 for AVX2 machines only).
+GLAZER_MARCH ?= $(if $(filter x86_64 amd64,$(shell uname -m)),-march=x86-64-v2 -mtune=generic,)
+
 # Optimisation level. Release and PGO builds use -O3 with LTO. Dev builds and
 # tests use -O1 without LTO, which compiles much faster.
 ifneq (,$(or $(PROD_PROFILE),$(filter 1,$(GLAZER_PGO)),$(filter generate use,$(PGO))))
@@ -203,9 +210,9 @@ ifeq ($(ASAN),1)
   CXXFLAGS += -O1 -g -fsanitize=address -fno-omit-frame-pointer -DGLAZER_OPT_LEVEL='"O1"'
 else
   ifeq ($(OPT_LEVEL),O3)
-    CXXFLAGS += -O3 -DNDEBUG -march=native -mtune=native -fdata-sections -ffunction-sections $(LTO_FLAGS) -DGLAZER_OPT_LEVEL='"O3"'
+    CXXFLAGS += -O3 -DNDEBUG $(GLAZER_MARCH) -fdata-sections -ffunction-sections $(LTO_FLAGS) -DGLAZER_OPT_LEVEL='"O3"'
   else
-    CXXFLAGS += -O1 -DNDEBUG -march=native -mtune=native -fdata-sections -ffunction-sections -DGLAZER_OPT_LEVEL='"O1"'
+    CXXFLAGS += -O1 -DNDEBUG $(GLAZER_MARCH) -fdata-sections -ffunction-sections -DGLAZER_OPT_LEVEL='"O1"'
   endif
   ifeq ($(shell uname -s),Darwin)
     LDFLAGS += $(LINK_FLAGS) -Wl,-dead_strip
