@@ -35,9 +35,11 @@ This directory contains the CI/CD workflows for the Glazer project.
 ### `release.yaml` - Tag and Release
 
 **Triggers:**
-- Completion of `build` workflow on `main` branch
-- Merged pull requests to `main` branch
-- Manual dispatch (workflow_dispatch)
+- Successful completion of the `build` workflow for a push to `main`. Merging a
+  pull request triggers this through the push, so the release waits for the build.
+  Failed builds and pull request builds do not release.
+- Manual dispatch (workflow_dispatch), which releases the commit it was started on.
+  It does not wait for the build, so check the build status before using it.
 
 **Jobs:**
 

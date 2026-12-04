@@ -748,6 +748,16 @@ ok = glazer_schema:validate(C, ~"not-an-email").
 
 ---
 
+## JSON-RPC envelope schema
+
+`glazer_jsonrpc` ships a JSON Schema for the JSON-RPC 2.0 envelope. It is registered under the name `"jsonrpc-2.0"` on first use of `glazer_jsonrpc:validate/1`, and can be used by name like any registered schema:
+
+```erlang
+ok = glazer_schema:validate(<<"jsonrpc-2.0">>, #{<<"jsonrpc">> => <<"2.0">>, <<"method">> => <<"ping">>, <<"id">> => 1}).
+```
+
+See the [JSON-RPC guide](jsonrpc.md) for the envelope rules and stream framing.
+
 ## Schema registry
 
 `glazer_schema` keeps compiled schemas under names, so code can fetch and validate by name without recompiling or passing schema handles around. A schema's name is its top-level `$id` (without any fragment). A schema without `$id` can still be registered under a name you choose.

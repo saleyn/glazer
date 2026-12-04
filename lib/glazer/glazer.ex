@@ -33,7 +33,7 @@ defmodule Glazer do
   - `optimization`: Optimization level (O0, O1, O2, O3, or none)
   - `regex_engine`: Regex engine used for schema validation: `{:pcre2, :static}`,
     `{:pcre2, :dynamic}`, or `{:srell, :static}`
-  - `jq_support`: Whether libjq is available for `Glazer.JSON.query/2`
+  - `jq_support`: Whether libjq is available for `Glazer.JSON.query!/2` (which calls `:glazer_json.query/2`)
   """
   @type info :: %{
     app_version: binary,

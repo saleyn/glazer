@@ -156,6 +156,7 @@ defmodule Glazer.MixProject do
         "guides/yaml.md":               %{title: "YAML"},
         "guides/csv.md":                %{title: "CSV"},
         "guides/json-validation.md":    %{title: "JSON Schema validation"},
+        "guides/jsonrpc.md":            %{title: "JSON-RPC 2.0"},
         "guides/performance.md":        %{title: "Performance details"},
         "guides/precompiled-nifs.md":   %{title: "Pre-compiled NIFs"},
         "LICENSE":                      %{title: "License"},

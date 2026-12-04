@@ -62,6 +62,8 @@ incrementally, or consuming newline-delimited JSON (NDJSON) from a
 socket or file — `decode_start/3` provides a small stateful
 wrapper that buffers partial input and decodes each JSON value as soon
 as it's complete, without re-parsing bytes you've already seen.
+For JSON-RPC messages over a stream, `glazer_jsonrpc:decode_stream/2` wraps this
+loop (see the [JSON-RPC guide](jsonrpc.md#framing-a-stream)).
 `decode_continue/2` returns `{Value, Acc, Rest::binary()}` if a `Value` is
 complete and parsed, or `{continue, State}` if the value cannot be parsed given
 the available data. Once the input is exhausted, call `stream_eof/1` to flush

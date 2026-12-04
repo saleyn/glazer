@@ -34,14 +34,15 @@ Full documentation: [see hexdocs](https://glazer.hexdocs.pm/).
 - [JSON](#json-1)
 - [YAML](#yaml-1)
 - [CSV](#csv-1)
-- [JSON Schema validation](#json-schema-validation)
-  - [Quick start](#quick-start)
+- [Schema validation](#schema-validation)
+  - [JSON / YAML Schema Validation](#json--yaml-schema-validation)
+  - [JSON-RPC 2.0 Validation](#json-rpc-20-validation)
 - [Big integers](#big-integers)
   - [API](#api)
 - [Limitations](#limitations)
   - [Scope](#scope)
   - [Nesting depth](#nesting-depth)
-  - [Schema validation](#schema-validation)
+  - [Schema validation](#schema-validation-1)
 - [License](#license)
 
 ## Features
@@ -269,14 +270,16 @@ iex> Glazer.CSV.decode!("name,age\nAlice,30\n", [:headers, {:return, :map}])
 %{headers: ["name", "age"], data: [%{"name" => "Alice", "age" => "30"}]}
 ```
 
-## [JSON Schema validation](#table-of-contents)
+## [Schema validation](#table-of-contents)
 
+### [JSON / YAML Schema Validation](#table-of-contents)
 Compile and validate JSON and YAML documents against JSON Schema 2020-12, with
 a schema registry. The full guide is in [Validation Guide](guides/json-validation.md).
 
-### Quick start
 
-**Erlang**
+**Quick Start**
+<details open>
+<summary>Erlang</summary>
 
 ```erlang
 Schema = #{
@@ -292,8 +295,10 @@ ok = glazer_schema:validate(Compiled, #{~"name" => ~"Ann"}),
 {error, {path, [~"name"], {string_too_short, ~""}}} =
   glazer_schema:validate(Compiled, #{~"name" => ~""}).
 ```
+</details>
 
-**Elixir**
+<details>
+<summary>Elixir</summary>
 
 ```elixir
 schema = %{
@@ -306,8 +311,18 @@ schema = %{
 :ok = Glazer.Schema.validate(compiled, %{"name" => "Ann"})
 {:error, {:path, ["name"], {:string_too_short, ""}}} = Glazer.Schema.validate(compiled, %{"name" => ""})
 ```
+</details>
 
 Decoded JSON uses `nil` for `null`, so set `config :glazer, null: nil` to validate such data (see the moduledoc).
+
+### [JSON-RPC 2.0 Validation](#table-of-contents)
+
+`glazer_jsonrpc` validates JSON-RPC 2.0 messages against the envelope rules,
+stores JSON Schemas for method parameters (`register_method/2`), and
+splits a byte stream (a socket or a pipe) into complete messages as data arrives.
+It does not dispatch methods or manage connections. The full guide is in
+[JSON-RPC Guide](guides/jsonrpc.md). Elixir projects can use `Glazer.JSON.RPC`, which
+delegates to the same functions.
 
 ## [Big integers](#table-of-contents)
 

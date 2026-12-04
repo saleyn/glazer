@@ -1,12 +1,11 @@
 name: Tag and Release
 
 on:
+  # Release only after the "build" workflow has finished on main. The build
+  # runs on the push that merges a PR, so merging alone does not release.
   workflow_run:
     workflows: ["build"]
     types: [completed]
-    branches: [main]
-  pull_request:
-    types: [closed]
     branches: [main]
   workflow_dispatch:
 
@@ -48,6 +47,9 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Build the commit that the successful build tested (see detect).
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
 
       - name: Setup build environment (Linux)
         if: matrix.platform.os == 'linux'
@@ -121,9 +123,13 @@ jobs:
     name: Detect latest hex.pm release
     runs-on: ubuntu-latest
     needs: [build-nifs]
+    # Only a successful build of a push to main may release. Build runs for
+    # pull requests are excluded, so unreviewed code cannot be tagged.
     if: >
-      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success') ||
-      (github.event_name == 'pull_request' && github.event.pull_request.merged == true) ||
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_branch == 'main') ||
       github.event_name == 'workflow_dispatch'
     outputs:
       should_tag: ${{ steps.resolve.outputs.should_tag }}
@@ -134,6 +140,10 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
         with:
+          # Tag the commit that the successful build tested, not whatever
+          # main points to when this job runs. workflow_dispatch has no
+          # workflow_run, so it uses the commit it was started on.
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
 

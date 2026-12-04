@@ -39,7 +39,7 @@ custom Elixir protocol on top of Glazer's Erlang encoding functions.
          scan/1, scan/2,
          read_file/1, read_file/2, write_file/2, write_file/3,
          stream_decoder/0, stream_decoder/1, stream_feed/2, stream_eof/1,
-         decode_start/2, decode_start/3, decode_continue/2,
+         decode_start/2, decode_start/3, decode_continue/2, default_decoders/0,
          encode_to_iodata/1, encode_to_iodata/2]).
 
 -deprecated({stream_decoder,      0, "use decode_start/3"}).
@@ -1018,6 +1018,13 @@ decode_continue(Input, #decode_continuation{buffer = Buf, scan_state = ScanState
   decode_one_value(NewBuf, Opts, Acc, ScanState);
 decode_continue(_Input, _State) ->
   error(badarg).
+
+%% The default decoders, for callers that need a value of the opaque
+%% decoders() type (for example, glazer_jsonrpc) and use no options.
+-doc false.
+-spec default_decoders() -> decoders().
+default_decoders() ->
+  [].
 
 %% Helper: normalize decoders map/list to decode options
 normalize_decoders(List) when is_list(List) ->

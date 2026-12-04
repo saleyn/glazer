@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+### New features
+
+- `glazer_jsonrpc` validates JSON-RPC 2.0 envelopes (requests, notifications,
+  responses, errors and batches). `glazer_jsonrpc:validate/1` checks a term, and
+  the envelope schema is registered as `"jsonrpc-2.0"` in the schema registry.
+- `Glazer.JSON.RPC` is the Elixir wrapper for `glazer_jsonrpc`.
+- `glazer_jsonrpc:new_stream/0`, `decode_stream/2` and `stream_eof/1` split a
+  byte stream into complete JSON messages across chunks. See
+  [JSON-RPC guide](guides/jsonrpc.md).
+- `glazer_jsonrpc:register_method/2` (and `Glazer.JSON.RPC.register_method/2`)
+  stores a JSON Schema for a method's `params` under `{json_rpc, Name}` in the
+  schema registry, where `Name` is a binary method name.
+- `glazer_jsonrpc:validate_call/1` (and `Glazer.JSON.RPC.validate_call/1`) checks a
+  request, notification or batch against the registered methods. It refuses
+  unregistered methods with `-32601`, and invalid `params` with `-32602`.
+
 ## Release 1.2.5
 
 - Performance optimization

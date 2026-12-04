@@ -55,40 +55,41 @@ help:
 	@echo "Usage: make [target] [VAR=value ...]"
 	@echo
 	@echo "Build targets:"
-	@echo "  all          Build NIF and compile Erlang (default)"
-	@echo "  nif          Build only the C NIF shared library"
-	@echo "  compile      Build NIF + run rebar3 compile"
-	@echo "  release      Build NIF + run rebar3 as prod compile"
-	@echo "  optimize     PGO build: instrument → benchmark → rebuild (fastest binary)"
-	@echo "  clean        Remove build artifacts"
-	@echo "  distclean    Remove all generated files including deps"
+	@echo "  all            Build NIF and compile Erlang (default)"
+	@echo "  nif            Build only the C NIF shared library"
+	@echo "  compile        Build NIF + run rebar3 compile"
+	@echo "  release        Build NIF + run rebar3 as prod compile"
+	@echo "  optimize       PGO build: instrument → benchmark → rebuild (fastest binary)"
+	@echo "  clean          Remove build artifacts"
+	@echo "  distclean      Remove all generated files including deps"
 	@echo
 	@echo "Development:"
-	@echo "  test         Run eunit test suite"
-	@echo "  cover        Run eunit with coverage analysis and print a summary"
-	@echo "  check        Run xref and dialyzer"
-	@echo "  dialyzer     Run dialyzer"
-	@echo "  memcheck     Build with ASan (-fsanitize=address) and run eunit (leak=1 adds LSan)"
-	@echo "  benchmark    Run benchmarks via mix bench"
-	@echo "  benchmark-sv Benchmark schema validation against other Elixir JSON Schema libraries"
-	@echo "  deps         Fetch mix dependencies"
-	@echo "  doc          Generate documentation"
-	@echo "  idna-tables  Regenerate c_src/glazer_idna_tables.hpp from ICU (needs icu-uc)"
+	@echo "  test           Run eunit test suite"
+	@echo "  cover          Run eunit with coverage analysis and print a summary"
+	@echo "  check          Run xref and dialyzer"
+	@echo "  dialyzer       Run dialyzer"
+	@echo "  memcheck       Build with ASan (-fsanitize=address) and run eunit (leak=1 adds LSan)"
+	@echo "  benchmark      Run benchmarks via mix bench"
+	@echo "  benchmark-sv   Benchmark schema validation against other Elixir JSON Schema libraries"
+	@echo "  deps           Fetch mix dependencies"
+	@echo "  doc            Generate documentation"
+	@echo "  idna-tables    Regenerate c_src/glazer_idna_tables.hpp from ICU (needs icu-uc)"
 	@echo
 	@echo "Publishing:"
-	@echo "  bump-version Increment patch version and commit"
-	@echo "  publish      Publish to hex.pm  (pass replace=1 to replace existing)"
-	@echo "  deprecate    Deprecate a hex.pm release  (pass vsn=X.Y.Z)"
+	@echo "  bump-version   Increment patch version and commit"
+	@echo "  publish        Publish to hex.pm  (pass replace=1 to replace existing)"
+	@echo "  deprecate      Deprecate a hex.pm release  (pass vsn=X.Y.Z)"
+	@echo "  delete-release Delete the GitHub release, its tag and the local tag (pass vsn=X.Y.Z; asks to confirm)"
 	@echo
 	@echo "Variables:"
-	@echo "  ASAN=1       Build with AddressSanitizer (implied by memcheck)"
-	@echo "  leak=1       Enable LeakSanitizer during memcheck (off by default)"
-	@echo "  VERBOSE=1    Show full compiler command lines"
-	@echo "  OPTIMIZE=1   Force the PGO 'optimize' build (same as 'make optimize')"
-	@echo "  OPTIMIZE=0   Never use PGO"
-	@echo "  GLAZER_PGO=1 Use PGO (CI); unset, PGO is used for a prod profile only (MIX_ENV=prod / rebar3 as prod)"
-	@echo "  PRIORITY=N   For bench-* targets: run as 'sudo -E nice -N bash -c make <target>' (nice -20 is highest priority)"
-	@echo "  N=5          For bench-* targets: run benchmark N times and print the minimum of each column (bin/bench-min.awk)"
+	@echo "  ASAN=1         Build with AddressSanitizer (implied by memcheck)"
+	@echo "  leak=1         Enable LeakSanitizer during memcheck (off by default)"
+	@echo "  VERBOSE=1      Show full compiler command lines"
+	@echo "  OPTIMIZE=1     Force the PGO 'optimize' build (same as 'make optimize')"
+	@echo "  OPTIMIZE=0     Never use PGO"
+	@echo "  GLAZER_PGO=1   Use PGO (CI); unset, PGO is used for a prod profile only (MIX_ENV=prod / rebar3 as prod)"
+	@echo "  PRIORITY=N     For bench-* targets: run as 'sudo -E nice -N bash -c make <target>' (nice -20 is highest priority)"
+	@echo "  N=5            For bench-* targets: run benchmark N times and print the minimum of each column (bin/bench-min.awk)"
 	@echo
 	@echo "Examples:"
 	@echo "  PRIORITY=-20 N=2 OPTIMIZE=1 TOP=2 make bench-json  # run JSON benchmark twice with PGO and high priority"
@@ -117,7 +118,7 @@ nif:
 	  if [ -n "$(REBAR_BARE_COMPILER_OUTPUT_DIR)" ] && [ -n "$(SKIP_PRECOMPILED_NIF)" ]; then \
 	    echo "===> Skipping precompiled NIF (SKIP_PRECOMPILED_NIF set), building from source"; \
 	  elif [ -z "$(REBAR_BARE_COMPILER_OUTPUT_DIR)" ]; then \
-	    echo "===> Building standalone/development, compiling NIF from source"; \
+	    echo "===> Building standalone/development, checking for NIF source code changes"; \
 	  fi; \
 	  $(MAKE) $(PARALLEL) $(if $(VERBOSE),,-s) -C c_src OPTIMIZE=$(OPTIMIZE) PRIV_DIR=$(PRIV_DIR) compile; \
 	fi
@@ -316,6 +317,30 @@ deprecate:
 	fi
 	$(REBAR) hex retire $(APP) $(vsn) deprecated --message $(if $(message),"$(message)",Deprecated)
 
+# Deletes the GitHub release for vsn, its tag on GitHub (--cleanup-tag), and
+# the local git tag. hex.pm is not touched. The version must be given
+# explicitly, so the current release is not removed by accident, and the
+# user must type the version to confirm. The GitHub repository is GH_REPO
+# (default saleyn/glazer); override with GH_REPO=owner/name.
+GH_REPO ?= saleyn/glazer
+
+delete-release:
+	@if [ -z "$(vsn)" ]; then \
+	  echo "Usage: $(MAKE) $@ vsn=X.Y.Z      - Delete the GitHub release and tag X.Y.Z"; \
+	  exit 1; \
+	fi
+	@if ! echo "$(vsn)" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$$'; then \
+	  echo "vsn must look like X.Y.Z, got '$(vsn)'"; exit 1; \
+	fi
+	@echo "This deletes the GitHub release, its tag '$(vsn)' on GitHub, and the local tag."
+	@printf "Type '$(vsn)' to confirm: "; read ans; \
+	if [ "$$ans" != "$(vsn)" ]; then echo "Aborted."; exit 1; fi
+	@gh release delete "$(vsn)" -R "$(GH_REPO)" --yes --cleanup-tag
+	@git tag -d "$(vsn)" >/dev/null 2>&1 \
+	  && echo "Deleted local tag '$(vsn)'." \
+	  || echo "No local tag '$(vsn)'."
+
+
 cover:
 	mix test --cover
 	$(REBAR) cover --verbose
@@ -339,5 +364,5 @@ bump-version:
 	fi
 
 .PHONY: all help doc compile clean distclean test cover check dialyzer memcheck nif \
-        optimize benchmark bench publish deprecate bump-version \
+        optimize benchmark bench publish deprecate delete-release bump-version \
         bench-yaml bench-json bench-csv benchmark-sv bench-deps bench-nif bench-compile do-bench

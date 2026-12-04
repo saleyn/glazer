@@ -1,6 +1,6 @@
 {application, glazer,
  [{description, "Erlang and Elixir NIF library for JSON, YAML and CSV, with JSON Schema 2020-12 validation"},
-  {vsn, "1.3.3"},
+  {vsn, "1.4.0"},
   {registered, []},
   {applications, [kernel, stdlib]},
   {env, [

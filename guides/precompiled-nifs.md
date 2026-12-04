@@ -444,6 +444,6 @@ When updating compiler versions or OTP:
 ## Related Documentation
 
 - [RELEASE.md](RELEASE.md) - Release process documentation
-- [Makefile](Makefile) - Build system configuration
+- `Makefile` - Build system configuration (in the repository root)
 - [mix.exs](mix.exs) - Elixir project configuration
 - [.github/workflows/release.yaml](.github/workflows/release.yaml) - CI/CD workflow
