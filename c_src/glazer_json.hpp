@@ -1975,24 +1975,16 @@ struct JSONEncoder {
     // already handled above
 #elif defined(__SSE2__) || defined(__AVX2__)
     if (r > 0) {
-#if defined(GLAZER_TAIL_BOUNDED)
-      constexpr bool wide_tail_ok = false;
-#else
-      constexpr bool wide_tail_ok = true;
-#endif
-      if (wide_tail_ok && (reinterpret_cast<uintptr_t>(data + i) & 4095) <= 4096 - 16) {
-        const __m128i v   = _mm_loadu_si128(reinterpret_cast<const __m128i*>(data + i));
-        const __m128i esc = _mm_or_si128(_mm_or_si128(_mm_cmpgt_epi8(_mm_set1_epi8(-96), _mm_xor_si128(v, _mm_set1_epi8(-128))),
-                                                       _mm_cmpeq_epi8(v, _mm_set1_epi8('"'))),
-                                          _mm_cmpeq_epi8(v, _mm_set1_epi8('\\')));
-        if (_mm_movemask_epi8(esc) & ((1u << r) - 1)) return 0;
-        has_hi |= (_mm_movemask_epi8(v) & ((1u << r) - 1)) != 0;
-        _mm_storeu_si128(reinterpret_cast<__m128i*>(base + 1 + i), v);
-      } else {
-        if (short_needs_escape(data + i, r)) return 0;
-        has_hi |= glz::utf8::short_any_high_bit(data + i, r);
-        short_copy(base + 1 + i, data + i, r);
-      }
+      // Here n > 16, so the last 16 bytes lie inside the string. They overlap the blocks
+      // already checked, and only the lanes past i are new. No page check is needed.
+      const __m128i v   = _mm_loadu_si128(reinterpret_cast<const __m128i*>(data + n - 16));
+      const __m128i esc = _mm_or_si128(_mm_or_si128(_mm_cmpgt_epi8(_mm_set1_epi8(-96), _mm_xor_si128(v, _mm_set1_epi8(-128))),
+                                                     _mm_cmpeq_epi8(v, _mm_set1_epi8('"'))),
+                                        _mm_cmpeq_epi8(v, _mm_set1_epi8('\\')));
+      const unsigned live = 0xFFFFu << (16 - r);
+      if (_mm_movemask_epi8(esc) & live) return 0;
+      has_hi |= (_mm_movemask_epi8(v) & live) != 0;
+      _mm_storeu_si128(reinterpret_cast<__m128i*>(base + 1 + n - 16), v);
     }
     if (has_hi && first_invalid_utf8(data, n) != UTF8_OK) return -1;
     base[0] = '"';
