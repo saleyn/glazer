@@ -486,8 +486,13 @@ struct OutBuf {
 
   void ensure(size_t need) {
     if (m_len + need <= m_cap) [[likely]] return;
+    grow(m_len + need);
+  }
+
+  // Out of line, so the in-capacity check in ensure() inlines at every call site.
+  [[gnu::noinline]] void grow(size_t total) {
     size_t nc = m_cap * 2;
-    while (nc < m_len + need) nc *= 2;
+    while (nc < total) nc *= 2;
     if (m_data == m_inline) [[unlikely]] {
       auto nb = static_cast<char*>(malloc(nc));
       if (!nb) [[unlikely]] throw OutOfMemory();

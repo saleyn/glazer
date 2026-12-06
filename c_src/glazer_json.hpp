@@ -34,6 +34,7 @@
 #include "glazer_common.hpp"
 #include "glazer_utf8_validate.hpp"
 #include "vendors/glazer_ftoa.hpp"
+#include "vendors/glazer_ltoa.hpp"
 
 // The encoder's string tail may do one 16-byte load that reads past the end of
 // the string (never past a 4 KiB block, so never off a mapped page). Sanitizers
@@ -1778,6 +1779,7 @@ struct JSONEncoder {
   {
     thread_local AtomNameCache tl_atom_cache;
     m_atom_cache = &tl_atom_cache;
+    m_plain_ok = !opts.uescape && !opts.escape_fwd_slash && !opts.force_utf8;
   }
 
   ErlNifEnv*   env()       const { return m_env;      }
@@ -1806,7 +1808,7 @@ struct JSONEncoder {
   // directly, fusing the common UTF-8 path into a single scan+copy pass.
   int emit_plain_utf8(const char* data, size_t n)
   {
-    if (n == 0 || m_opts.uescape || m_opts.escape_fwd_slash || m_opts.force_utf8) return 0;
+    if (n == 0 || !m_plain_ok) return 0;
     if (n <= 16) {
 #if defined(__ARM_NEON) || defined(__ARM_NEON__)
 #if defined(GLAZER_TAIL_BOUNDED)
@@ -2085,8 +2087,10 @@ private:
     ~DepthScope() { --d; }
   };
 
-  size_t m_budget = SIZE_MAX;
+  size_t m_budget      = SIZE_MAX;
   bool   m_over_budget = false;
+  // Set once in the constructor: no uescape, escape_fwd_slash or force_utf8.
+  bool   m_plain_ok    = false;
 
   // True if writing `extra` more bytes would pass the budget; records it.
   bool over_budget(size_t extra) {
@@ -2228,7 +2232,8 @@ private:
     ErlNifSInt64 i;
     if (enif_get_int64(m_env, term, &i)) [[likely]] {
       m_out.ensure(20);
-      m_out.commit(glz::BigInt::write_i64(m_out.tail(), i));
+      auto tail = m_out.tail();
+      m_out.commit(size_t(glz::fmt::to_text_from_integer(tail, i) - tail));
       return true;
     }
     return glz::BigInt::encode(m_env, term, m_out)
