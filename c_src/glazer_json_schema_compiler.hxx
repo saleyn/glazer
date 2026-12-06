@@ -1379,9 +1379,9 @@ bool SchemaCompiler::encode_json(ERL_NIF_TERM term, std::vector<uint8_t>& out, s
   BigNum big;
   if (BigNum::from_term(m_env, term, big)) {
     out.push_back('b');
-    out.push_back(big.negative ? 1 : 0);
+    out.push_back(big.negative() ? 1 : 0);
     std::vector<uint8_t> bytes;
-    for (uint32_t limb : big.mag)
+    for (uint32_t limb : big.mag())
       for (int k = 0; k < 4; ++k) bytes.push_back(static_cast<uint8_t>(limb >> (8 * k)));
     while (!bytes.empty() && bytes.back() == 0) bytes.pop_back();
     push_varint(out, bytes.size());

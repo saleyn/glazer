@@ -16,19 +16,27 @@
 #include <cstring>
 #include <algorithm>
 #include <cmath>
-#include <erl_nif.h>
 
+#include "glazer_term_backend.hpp"
 #include "vendors/glazer_ltoa.hpp"
 
 namespace glz {
 
-struct BigInt {
+//------------------------------------------------------------------------------
+// BigInt: integer terms to and from decimal text. B is the term backend (see
+// glazer_term_backend.hpp); the default is the NIF backend.
+//------------------------------------------------------------------------------
+template <class B = NifTerm>
+struct BigIntT {
+  using Term  = typename B::Term;
+  using Env   = typename B::Env;
+  using Bytes = typename B::Bytes;
 
-  static inline ERL_NIF_TERM
-  decode(ErlNifEnv* env, const char* begin, const char* end)
+  static inline Term
+  decode(Env* env, const char* begin, const char* end)
   {
     if (begin >= end) [[unlikely]]
-      return 0;
+      return B::none();
     return parse_decimal_string(env, begin, end);
   }
 
@@ -45,18 +53,18 @@ struct BigInt {
   // uint64, and arbitrary-precision bignum cases. Returns false if `term`
   // isn't an integer.
   template <class Out>
-  static inline bool encode(ErlNifEnv* env, ERL_NIF_TERM term, Out& out)
+  static inline bool encode(Env* env, Term term, Out& out)
   {
-    ErlNifSInt64 i;
-    if (enif_get_int64(env, term, &i)) [[likely]] {
+    int64_t i;
+    if (B::get_int64(env, term, &i)) [[likely]] {
       char buf[24];
       char* const end = glz::fmt::to_text_from_integer(buf, i);
       out.push(buf, size_t(end - buf));
       return true;
     }
 
-    ErlNifUInt64 u;
-    if (enif_get_uint64(env, term, &u)) {
+    uint64_t u;
+    if (B::get_uint64(env, term, &u)) {
       char buf[24];
       char* const end = glz::fmt::to_text_from_integer(buf, u);
       out.push(buf, size_t(end - buf));
@@ -64,44 +72,44 @@ struct BigInt {
     }
 
     // bigint — doesn't fit in 64 bits
-    ErlNifBinary bin;
-    if (!enif_term_to_binary(env, term, &bin)) return false;
-    bool ok = binary_to_decimal(bin.data, bin.size, out);
-    enif_release_binary(&bin);
+    Bytes bin;
+    if (!B::term_to_external(env, term, &bin)) return false;
+    bool ok = binary_to_decimal(B::bytes_data(bin), B::bytes_size(bin), out);
+    B::release_bytes(&bin);
     return ok;
   }
 
   // Build an integer term from little-endian 32-bit limbs and a sign
-  static inline ERL_NIF_TERM term_from_magnitude(ErlNifEnv* env,
-                                                 const std::vector<uint32_t>& limbs, bool negative) {
+  static inline Term term_from_magnitude(Env* env,
+                                         const std::vector<uint32_t>& limbs, bool negative) {
     return limbs_to_term(env, limbs, negative);
   }
 
 private:
 
-  static inline ERL_NIF_TERM parse_decimal_string(ErlNifEnv* env, const char* begin, const char* end) {
+  static inline Term parse_decimal_string(Env* env, const char* begin, const char* end) {
     size_t len = end - begin;
     bool negative = false;
 
     if (*begin == '-') { negative = true; ++begin; --len; }
     else if (*begin == '+')             { ++begin; --len; }
 
-    if (len == 0) [[unlikely]] return 0;
+    if (len == 0) [[unlikely]] return B::none();
 
     while (len > 1 && *begin == '0')    { ++begin; --len; }
 
     // Fast path: fits in a signed 64-bit integer
     if (len <= 18) {
-      ErlNifSInt64 result = 0;
+      int64_t result = 0;
       for (size_t i = 0; i < len; ++i) {
         char c = begin[i];
         if (c < '0' || c > '9') [[unlikely]]
-          return 0;
+          return B::none();
         if (result > (LLONG_MAX / 10))
           goto bigint;
         result = result * 10 + (c - '0');
       }
-      return negative ? enif_make_int64(env, -result) : enif_make_int64(env, result);
+      return negative ? B::make_int64(env, -result) : B::make_int64(env, result);
     }
 
   bigint:
@@ -110,8 +118,8 @@ private:
 
   // Decode: build limb array left-to-right in 9-digit chunks, then write
   // the external term format in one allocation.
-  static ERL_NIF_TERM create_bigint(ErlNifEnv* env,
-                                    const char* digits, size_t len, bool negative)
+  static Term create_bigint(Env* env,
+                            const char* digits, size_t len, bool negative)
   {
     std::vector<uint32_t> limbs;
     limbs.reserve(len / 9 + 2);
@@ -154,11 +162,11 @@ private:
 
   // Write Erlang external bignum format directly from the limb array —
   // no intermediate `bytes` vector.
-  static ERL_NIF_TERM limbs_to_term(
-    ErlNifEnv* env,
+  static Term limbs_to_term(
+    Env* env,
     const std::vector<uint32_t>& limbs, bool negative)
   {
-    if (limbs.empty()) return enif_make_int(env, 0);
+    if (limbs.empty()) return B::make_int(env, 0);
 
     // Count significant bytes (trim trailing zero bytes of the last limb).
     size_t byte_len = limbs.size() * 4;
@@ -208,9 +216,9 @@ private:
         *dst++ = (w >> (j * 8)) & 0xFF;
     }
 
-    ERL_NIF_TERM result;
-    if (!enif_binary_to_term(env, buf.data(), hdr + byte_len, &result, 0)) [[unlikely]]
-      return 0;
+    Term result;
+    if (!B::external_to_term(env, buf.data(), hdr + byte_len, &result)) [[unlikely]]
+      return B::none();
     return result;
   }
 
@@ -267,13 +275,13 @@ private:
     std::vector<char> digits;
     digits.reserve((byte_len * 5 + 1) / 2);
 
-    constexpr uint32_t B = 1000000000u;
+    constexpr uint32_t B10 = 1000000000u;
     while (!words.empty()) {
       uint64_t rem = 0;
       for (auto it = words.rbegin(); it != words.rend(); ++it) {
         uint64_t d = (rem << 32) | *it;
-        *it = static_cast<uint32_t>(d / B);
-        rem = d % B;
+        *it = static_cast<uint32_t>(d / B10);
+        rem = d % B10;
       }
       while (!words.empty() && words.back() == 0) words.pop_back();
 
@@ -295,23 +303,39 @@ private:
   }
 };
 
+// The NIF build's BigInt
+using BigInt = BigIntT<NifTerm>;
+
 //------------------------------------------------------------------------------
 // BigNum: an exact integer of any size, for comparisons and arithmetic where a
 // double is not exact enough (schema bounds, equality, multipleOf). Values are
 // a sign and little-endian 32-bit magnitude limbs with no high zero limbs.
 //------------------------------------------------------------------------------
 struct BigNum {
-  bool negative = false;
-  std::vector<uint32_t> mag;   // empty for zero; negative is false for zero
+  using IntVec = std::vector<uint32_t>;
 
-  bool is_zero() const { return mag.empty(); }
+  bool          negative()       const { return m_negative; }
+  void          negative(bool val)     { m_negative = val;  }
+  const IntVec& mag()            const { return m_mag;      }
+  //void          mag(const IntVec& val) { m_mag = val;       }
 
-  void trim() {
-    while (!mag.empty() && mag.back() == 0) mag.pop_back();
-    if (mag.empty()) negative = false;
+  bool          is_zero()        const { return m_mag.empty(); }
+
+  // Takes ownership of the limbs (no copy) and normalizes the result
+  static BigNum from_magnitude(IntVec&& mag, bool negative) {
+    BigNum r;
+    r.m_mag = std::move(mag);
+    r.m_negative = negative;
+    r.trim();
+    return r;
   }
 
-  static void set_u64(std::vector<uint32_t>& m, uint64_t u) {
+  void trim() {
+    while (!m_mag.empty() && m_mag.back() == 0) m_mag.pop_back();
+    if (m_mag.empty()) m_negative = false;
+  }
+
+  static void set_u64(IntVec& m, uint64_t u) {
     m.clear();
     while (u) { m.push_back(static_cast<uint32_t>(u)); u >>= 32; }
   }
@@ -319,18 +343,18 @@ struct BigNum {
   static BigNum from_int64(int64_t v) {
     BigNum r;
     uint64_t u = v < 0 ? uint64_t(0) - static_cast<uint64_t>(v) : static_cast<uint64_t>(v);
-    set_u64(r.mag, u);
-    r.negative = v < 0;
+    set_u64(r.m_mag, u);
+    r.m_negative = v < 0;
     r.trim();
     return r;
   }
 
   // True when the value fits in an int64, which is then stored in out
   bool to_int64(int64_t& out) const {
-    if (mag.size() > 2) return false;
+    if (m_mag.size() > 2) return false;
     uint64_t u = 0;
-    for (size_t i = mag.size(); i-- > 0;) u = (u << 32) | mag[i];
-    if (negative) {
+    for (size_t i = m_mag.size(); i-- > 0;) u = (u << 32) | m_mag[i];
+    if (m_negative) {
       if (u > static_cast<uint64_t>(INT64_MAX) + 1) return false;
       out = static_cast<int64_t>(uint64_t(0) - u);
     } else {
@@ -343,35 +367,37 @@ struct BigNum {
   // Approximate value, for the places that combine with floats
   double to_double() const {
     double r = 0;
-    for (size_t i = mag.size(); i-- > 0;) r = r * 4294967296.0 + mag[i];
-    return negative ? -r : r;
+    for (size_t i = m_mag.size(); i-- > 0;) r = r * 4294967296.0 + m_mag[i];
+    return m_negative ? -r : r;
   }
 
   // Exact value of any Erlang integer term. False for non-integers, including
   // floats.
-  static bool from_term(ErlNifEnv* env, ERL_NIF_TERM term, BigNum& out) {
-    ErlNifSInt64 i;
-    if (enif_get_int64(env, term, &i)) { out = from_int64(i); return true; }
-    ErlNifUInt64 u;
-    if (enif_get_uint64(env, term, &u)) {
+  template <class B = NifTerm>
+  static bool from_term(typename B::Env* env, typename B::Term term, BigNum& out) {
+    int64_t i;
+    if (B::get_int64(env, term, &i)) { out = from_int64(i); return true; }
+    uint64_t u;
+    if (B::get_uint64(env, term, &u)) {
       out = BigNum();
-      set_u64(out.mag, u);
+      set_u64(out.m_mag, u);
       return true;
     }
     double d;
-    if (enif_get_double(env, term, &d) || !enif_is_number(env, term)) return false;
-    ErlNifBinary bin;
-    if (!enif_term_to_binary(env, term, &bin)) return false;
-    bool ok = parse_external(bin.data, bin.size, out);
-    enif_release_binary(&bin);
+    if (B::get_double(env, term, &d) || !B::is_number(env, term)) return false;
+    typename B::Bytes bin;
+    if (!B::term_to_external(env, term, &bin)) return false;
+    bool ok = parse_external(B::bytes_data(bin), B::bytes_size(bin), out);
+    B::release_bytes(&bin);
     return ok;
   }
 
   // The integer term for this value
-  ERL_NIF_TERM to_term(ErlNifEnv* env) const {
+  template <class B = NifTerm>
+  typename B::Term to_term(typename B::Env* env) const {
     int64_t small;
-    if (to_int64(small)) return enif_make_int64(env, small);
-    return BigInt::term_from_magnitude(env, mag, negative);
+    if (to_int64(small)) return B::make_int64(env, small);
+    return BigIntT<B>::term_from_magnitude(env, m_mag, m_negative);
   }
 
   // Exact value of a finite, integral double (false otherwise)
@@ -385,9 +411,9 @@ struct BigNum {
     int e = 0;
     double m = std::frexp(std::fabs(d), &e);          // |d| = m * 2^e, 0.5 <= m < 1
     auto mantissa = static_cast<uint64_t>(std::ldexp(m, 53));   // exact: 53 bits
-    set_u64(out.mag, mantissa);
-    shift_left(out.mag, static_cast<size_t>(e - 53)); // |d| >= 2^63, so e - 53 >= 0
-    out.negative = d < 0;
+    set_u64(out.m_mag, mantissa);
+    shift_left(out.m_mag, static_cast<size_t>(e - 53)); // |d| >= 2^63, so e - 53 >= 0
+    out.m_negative = d < 0;
     out.trim();
     return true;
   }
@@ -401,9 +427,9 @@ struct BigNum {
 
   // -1, 0 or 1
   static int compare(const BigNum& a, const BigNum& b) {
-    if (a.negative != b.negative) return a.negative ? -1 : 1;
-    int c = compare_magnitude(a.mag, b.mag);
-    return a.negative ? -c : c;
+    if (a.m_negative != b.m_negative) return a.m_negative ? -1 : 1;
+    int c = compare_magnitude(a.m_mag, b.m_mag);
+    return a.m_negative ? -c : c;
   }
 
   // Exact comparison of an integer with a finite double: -1, 0 or 1
@@ -421,29 +447,32 @@ struct BigNum {
   // |a| mod d, for d > 0
   static uint64_t mod_u64(const BigNum& a, uint64_t d) {
     unsigned __int128 rem = 0;
-    for (size_t i = a.mag.size(); i-- > 0;)
-      rem = ((rem << 32) | a.mag[i]) % d;
+    for (size_t i = a.m_mag.size(); i-- > 0;)
+      rem = ((rem << 32) | a.m_mag[i]) % d;
     return static_cast<uint64_t>(rem);
   }
 
   // |a| mod |d|, for a non-zero d, by shift and subtract
   static BigNum mod(const BigNum& a, const BigNum& d) {
     BigNum r;
-    for (size_t i = a.mag.size() * 32; i-- > 0;) {
-      shift_left(r.mag, 1);
-      if ((a.mag[i / 32] >> (i % 32)) & 1u) {
-        if (r.mag.empty()) r.mag.push_back(1);
-        else r.mag[0] |= 1u;
+    for (size_t i = a.m_mag.size() * 32; i-- > 0;) {
+      shift_left(r.m_mag, 1);
+      if ((a.m_mag[i / 32] >> (i % 32)) & 1u) {
+        if (r.m_mag.empty()) r.m_mag.push_back(1);
+        else r.m_mag[0] |= 1u;
       }
-      if (compare_magnitude(r.mag, d.mag) >= 0)
-        subtract_magnitude(r.mag, d.mag);
+      if (compare_magnitude(r.m_mag, d.m_mag) >= 0)
+        subtract_magnitude(r.m_mag, d.m_mag);
     }
-    r.negative = false;
+    r.m_negative = false;
     r.trim();
     return r;
   }
 
 private:
+
+  bool   m_negative = false;
+  IntVec m_mag;   // empty for zero; m_negative is false for zero
 
   static void shift_left(std::vector<uint32_t>& m, size_t bits) {
     if (m.empty()) return;
@@ -491,10 +520,10 @@ private:
     }
     if (payload + byte_len > data + size) return false;
     out = BigNum();
-    out.mag.assign((byte_len + 3) / 4, 0u);
+    out.m_mag.assign((byte_len + 3) / 4, 0u);
     for (size_t i = 0; i < byte_len; ++i)
-      out.mag[i / 4] |= uint32_t(payload[i]) << (8 * (i % 4));
-    out.negative = neg;
+      out.m_mag[i / 4] |= uint32_t(payload[i]) << (8 * (i % 4));
+    out.m_negative = neg;
     out.trim();
     return true;
   }
