@@ -8,6 +8,7 @@
 //-----------------------------------------------------------------------------
 #pragma once
 
+#include <bit>
 #include <cassert>
 #include <cstring>
 
@@ -18,22 +19,27 @@
 
 namespace glz {
 
-class SchemaValidator {
- public:
+using StrToIntPairVec = std::vector<std::pair<std::string_view, size_t>>;
+using StrToVecStrVec  = std::vector<std::pair<std::string, std::vector<std::string>>>;
+using StrVec          = std::vector<std::string_view>;
+using IntVec          = std::vector<size_t>;
+
+struct SchemaValidator {
   SchemaValidator(ErlNifEnv* env, const CompiledSchema& schema)
-    : m_env(env), m_schema(schema) {}
+    : m_env(env), m_schema(schema)
+  {}
 
   // Validate a term against schema with given options
   // Returns: {success, result_term}
   std::pair<bool, ERL_NIF_TERM> validate(
-    ERL_NIF_TERM term,
+    ERL_NIF_TERM   term,
     ValidationMode mode,
-    size_t max_depth,
-    size_t max_errors,
-    int timeout_ms
+    size_t         max_depth,
+    size_t         max_errors,
+    int            timeout_ms
   );
 
- private:
+private:
   ErlNifEnv* m_env;
   const CompiledSchema& m_schema;
   // Binary key terms for property names taken from the bytecode, reused across
@@ -44,8 +50,8 @@ class SchemaValidator {
 
   // Recursively validate a value against schema bytecode
   bool validate_value(
-    ERL_NIF_TERM term,
-    size_t bytecode_offset,
+    ERL_NIF_TERM       term,
+    size_t             bytecode_offset,
     ValidationContext& ctx
   );
 
@@ -79,19 +85,29 @@ class SchemaValidator {
   // Object constraints
   bool check_min_properties(ERL_NIF_TERM term, size_t min_props, ValidationContext& ctx);
   bool check_max_properties(ERL_NIF_TERM term, size_t max_props, ValidationContext& ctx);
-  bool check_required(ERL_NIF_TERM term, const std::vector<std::string_view>& required_fields, ValidationContext& ctx);
+  bool check_required(ERL_NIF_TERM term, const StrVec& required_fields, ValidationContext& ctx);
   bool get_map_field(ERL_NIF_TERM map, std::string_view name, ERL_NIF_TERM* out);
+
   bool check_properties(
+    ERL_NIF_TERM           term,
+    const StrToIntPairVec& props,  // name -> program offset
+    ValidationContext&     ctx
+  );
+
+  // Same result as check_properties, but walks the object's entries once and
+  // matches each against the sorted names. Used when the object is not much
+  // larger than the property list (see check_properties).
+  bool check_properties_scan(
     ERL_NIF_TERM term,
-    const std::vector<std::pair<std::string_view, size_t>>& props,  // name -> program offset
+    const StrToIntPairVec& props,
     ValidationContext& ctx
   );
   bool check_additional_properties(
-    ERL_NIF_TERM term,
-    int mode,                           // 0: extra keys forbidden, 1: schema, 2: allowed (but evaluated)
-    const std::vector<std::string_view>& declared,
-    const std::vector<size_t>& patterns,  // keys matching these are not additional
-    size_t schema_offset,               // used when has_schema
+    ERL_NIF_TERM       term,
+    int                mode,          // 0: extra keys forbidden, 1: schema, 2: allowed (but evaluated)
+    const StrVec&      declared,
+    const IntVec&      patterns,      // keys matching these are not additional
+    size_t             schema_offset, // used when has_schema
     ValidationContext& ctx
   );
 
@@ -123,14 +139,14 @@ class SchemaValidator {
 
   // Dependencies
   bool check_dependent_required(
-    ERL_NIF_TERM term,
-    const std::vector<std::pair<std::string, std::vector<std::string>>>& deps,
-    ValidationContext& ctx
+    ERL_NIF_TERM          term,
+    const StrToVecStrVec& deps,
+    ValidationContext&    ctx
   );
   bool check_dependent_schemas(
-    ERL_NIF_TERM term,
-    const std::vector<std::pair<std::string, size_t>>& deps,
-    ValidationContext& ctx
+    ERL_NIF_TERM           term,
+    const StrToIntPairVec& deps,
+    ValidationContext&     ctx
   );
 
   // Does term satisfy the program at offset? Errors are discarded. When it does,

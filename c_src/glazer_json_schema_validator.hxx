@@ -264,13 +264,13 @@ bool SchemaValidator::validate_value(
       case SchemaOpcode::CHECK_DEPENDENT_SCHEMAS: {
         uint64_t count = 0;
         if (!read_varint(bytecode_offset, count)) break;
-        std::vector<std::pair<std::string, size_t>> deps;
+        StrToIntPairVec deps;
         bool parsed = true;
         for (uint64_t i = 0; i < count && parsed; ++i) {
-          std::string name;
+          std::string_view name;
           size_t off = 0;
-          parsed = read_string(bytecode_offset, name) && read_program(bytecode_offset, off);
-          if (parsed) deps.emplace_back(std::move(name), off);
+          parsed = read_string_view(bytecode_offset, name) && read_program(bytecode_offset, off);
+          if (parsed) deps.emplace_back(name, off);
         }
         if (!parsed) break;
         result = check_dependent_schemas(term, deps, ctx);
@@ -1104,12 +1104,19 @@ bool SchemaValidator::check_items(
 }
 
 bool SchemaValidator::check_properties(
-  ERL_NIF_TERM term,
-  const std::vector<std::pair<std::string_view, size_t>>& props,
-  ValidationContext& ctx
+  ERL_NIF_TERM           term,
+  const StrToIntPairVec& props,
+  ValidationContext&     ctx
 ) {
   if (!enif_is_map(m_env, term))
     return true;
+
+  // A lookup costs a key hash on every property; a scan costs a step per key.
+  // Scan when the object has at most about twice as many keys as the schema
+  // names, and when the bitmask below can hold every name.
+  size_t map_size = 0;
+  if (props.size() <= 64 && enif_get_map_size(m_env, term, &map_size) && map_size <= 2 * props.size())
+    return check_properties_scan(term, props, ctx);
 
   for (const auto& [name, offset] : props) {
     ERL_NIF_TERM value;
@@ -1132,16 +1139,73 @@ bool SchemaValidator::check_properties(
   return ctx.m_errors.empty();
 }
 
+// Walks the object's entries once. Each entry whose name is in `props` is
+// recorded by its index in the (name-sorted) list; the matches are then
+// validated in index order, so errors come out as the lookup path gives them.
+// A binary key wins over an atom key with the same name, as get_map_field does.
+bool SchemaValidator::check_properties_scan(
+  ERL_NIF_TERM term,
+  const std::vector<std::pair<std::string_view, size_t>>& props,
+  ValidationContext& ctx
+) {
+  ERL_NIF_TERM values[64];
+  uint64_t present = 0;
+  uint64_t from_binary = 0;
+
+  auto iter_opt = MapIterator::create(m_env, term);
+  if (!iter_opt)
+    return true;
+
+  ERL_NIF_TERM key, value;
+  std::string scratch;
+  for (auto& iter = iter_opt.value(); iter.get_pair(&key, &value); iter.next()) {
+    std::string_view name;
+    bool binary_key = enif_is_binary(m_env, key);
+    if (!key_view(key, scratch, name))
+      continue;
+    auto it = std::lower_bound(props.begin(), props.end(), name,
+      [](const auto& p, std::string_view n) { return p.first < n; });
+    if (it == props.end() || it->first != name)
+      continue;
+    auto idx = size_t(it - props.begin());
+    auto bit = uint64_t(1) << idx;
+    if ((present & bit) && (from_binary & bit) && !binary_key)
+      continue;  // a binary key already took this name
+    values[idx] = value;
+    present |= bit;
+    if (binary_key) from_binary |= bit;
+  }
+
+  while (present) {
+    auto idx = size_t(std::countr_zero(present));
+    present &= present - 1;
+    const auto& [name, offset] = props[idx];
+    if (ctx.m_eval) ctx.m_eval->props.insert(std::string(name));
+    ctx.m_path.push_back(name_term(name));
+    ++ctx.m_current_depth;
+    auto valid = validate_child(values[idx], offset, ctx);
+    --ctx.m_current_depth;
+    ctx.m_path.pop_back();
+
+    if (!valid && ctx.m_mode == ValidationMode::FAIL_FAST)
+      return false;
+    if (ctx.should_stop())
+      break;
+  }
+
+  return ctx.m_errors.empty();
+}
+
 // Look up a property by name. Keys may be binaries (default decoding) or
 // existing atoms (maps built from atom-keyed Erlang terms), so try both.
 ERL_NIF_TERM SchemaValidator::name_term(std::string_view name) {
   // A name is cached only when it lies in the bytecode: that outlives the
   // validation, so the cache's pointer to it stays valid
   const char* bc = reinterpret_cast<const char*>(m_schema.bytecode.data());
-  bool in_bytecode = name.data() >= bc && name.data() + name.size() <= bc + m_schema.bytecode.size();
+  auto in_bytecode = name.data() >= bc && name.data() + name.size() <= bc + m_schema.bytecode.size();
   if (!in_bytecode)
     return binary_term(name);
-  uint32_t h = KeyCache::hash_of(name.data(), name.size());
+  auto h = KeyCache::hash_of(name.data(), name.size());
   if (ERL_NIF_TERM cached = m_names.lookup(name.data(), name.size(), h))
     return cached;
   ERL_NIF_TERM term = binary_term(name);
@@ -1159,19 +1223,43 @@ bool SchemaValidator::get_map_field(ERL_NIF_TERM map, std::string_view name, ERL
 }
 
 bool SchemaValidator::check_required(
-  ERL_NIF_TERM term,
-  const std::vector<std::string_view>& required_fields,
+  ERL_NIF_TERM       term,
+  const StrVec&      required_fields,
   ValidationContext& ctx
 ) {
   if (!enif_is_map(m_env, term))
     return true;
 
-  for (const auto& field : required_fields) {
+  // Up to 64 names are found in one pass over the entries, which compares each
+  // entry's key with each name. A lookup per name costs a map search each time.
+  // Longer lists fall back to a lookup per name.
+  const bool scanned = required_fields.size() <= 64;
+  uint64_t present = 0;  // bit i: required_fields[i] is a key of the map
+  if (scanned) {
+    auto iter_opt = MapIterator::create(m_env, term);
+    if (iter_opt) {
+      ERL_NIF_TERM key, value;
+      std::string scratch;
+      for (auto& iter = iter_opt.value(); iter.get_pair(&key, &value); iter.next()) {
+        std::string_view name;
+        if (!key_view(key, scratch, name))
+          continue;
+        for (size_t i = 0; i < required_fields.size(); ++i)
+          if (required_fields[i] == name)
+            present |= uint64_t(1) << i;
+      }
+    }
+  }
+
+  for (size_t i = 0; i < required_fields.size(); ++i) {
     ERL_NIF_TERM value;
-    if (!get_map_field(term, field, &value)) {
+    auto found = scanned
+      ? ((present >> i) & 1) != 0
+      : get_map_field(term, required_fields[i], &value);
+    if (!found) {
       ctx.add_error(ValidationError{
         .reason        = ErrorReason::MISSING_REQUIRED,
-        .reason_detail = binary_term(field),
+        .reason_detail = binary_term(required_fields[i]),
         .actual_value  = term
       });
       if (ctx.m_mode == ValidationMode::FAIL_FAST)
@@ -1185,8 +1273,8 @@ bool SchemaValidator::check_required(
 // The first pattern that matches or fails (an engine error stops the search);
 // NoMatch when none does
 inline RegexMatch matches_any_pattern_impl(std::string_view text, const std::vector<size_t>& patterns,
-                                           const std::vector<std::shared_ptr<SchemaRegex>>& all) {
-  for (size_t idx : patterns) {
+                                           const std::vector<std::unique_ptr<SchemaRegex>>& all) {
+  for (auto idx : patterns) {
     if (idx >= all.size()) continue;
     RegexMatch r = all[idx]->match(text);
     if (r.status != RegexMatch::Status::NoMatch)
@@ -1196,11 +1284,11 @@ inline RegexMatch matches_any_pattern_impl(std::string_view text, const std::vec
 }
 
 bool SchemaValidator::check_additional_properties(
-  ERL_NIF_TERM term,
-  int mode,
-  const std::vector<std::string_view>& declared,
-  const std::vector<size_t>& patterns,
-  size_t schema_offset,
+  ERL_NIF_TERM       term,
+  int                mode,
+  const StrVec&      declared,
+  const IntVec&      patterns,
+  size_t             schema_offset,
   ValidationContext& ctx
 ) {
   if (!enif_is_map(m_env, term))
@@ -1229,7 +1317,7 @@ bool SchemaValidator::check_additional_properties(
     if (ctx.m_eval) ctx.m_eval->props.insert(std::string(name));
     if (mode == 2)
       continue;   // allowed without constraint, but evaluated
-    ERL_NIF_TERM name_term = binary_term(name);
+    auto name_term = binary_term(name);
     ctx.m_path.push_back(name_term);
 
     bool valid = true;
@@ -1311,7 +1399,7 @@ bool SchemaValidator::validate_applicator(ERL_NIF_TERM term, size_t offset, Vali
   Evaluated* parent = ctx.m_eval;
   ctx.m_eval = m_schema.track_annotations ? &own : nullptr;
   ctx.m_dyn_scope.push_back(offset);   // entering a schema makes its resource part of the dynamic scope
-  bool ok = validate_value(term, offset, ctx);
+  auto ok = validate_value(term, offset, ctx);
   ctx.m_dyn_scope.pop_back();
   ctx.m_eval = parent;
   if (parent)
@@ -1320,6 +1408,10 @@ bool SchemaValidator::validate_applicator(ERL_NIF_TERM term, size_t offset, Vali
 }
 
 bool SchemaValidator::validate_child(ERL_NIF_TERM term, size_t offset, ValidationContext& ctx) {
+  // Without annotation tracking there is nothing to collect, and the context
+  // already has no Evaluated to fill in; skip building one for every child.
+  if (!m_schema.track_annotations)
+    return validate_value(term, offset, ctx);
   Evaluated own;
   Evaluated* saved = ctx.m_eval;
   ctx.m_eval = m_schema.track_annotations ? &own : nullptr;
@@ -1329,10 +1421,10 @@ bool SchemaValidator::validate_child(ERL_NIF_TERM term, size_t offset, Validatio
 }
 
 bool SchemaValidator::matches(
-  ERL_NIF_TERM term,
-  size_t offset,
+  ERL_NIF_TERM       term,
+  size_t             offset,
   ValidationContext& ctx,
-  Evaluated* annotations
+  Evaluated*         annotations
 ) {
   // A probe context: fail-fast, errors dropped, same depth, deadline and scope
   ValidationContext probe{
@@ -1359,9 +1451,9 @@ bool SchemaValidator::matches(
 }
 
 bool SchemaValidator::check_unevaluated_properties(
-  ERL_NIF_TERM term,
-  bool forbid,
-  size_t schema_offset,
+  ERL_NIF_TERM       term,
+  bool               forbid,
+  size_t             schema_offset,
   ValidationContext& ctx
 ) {
   if (!enif_is_map(m_env, term))
@@ -1407,9 +1499,9 @@ bool SchemaValidator::check_unevaluated_properties(
 }
 
 bool SchemaValidator::check_unevaluated_items(
-  ERL_NIF_TERM term,
-  bool forbid,
-  size_t schema_offset,
+  ERL_NIF_TERM       term,
+  bool               forbid,
+  size_t             schema_offset,
   ValidationContext& ctx
 ) {
   if (!enif_is_list(m_env, term))
@@ -1451,9 +1543,9 @@ bool SchemaValidator::check_unevaluated_items(
 }
 
 bool SchemaValidator::check_any_of(
-  ERL_NIF_TERM term,
+  ERL_NIF_TERM               term,
   const std::vector<size_t>& schemas,
-  ValidationContext& ctx
+  ValidationContext&         ctx
 ) {
   // Every branch is tried, not just the first match: each matching branch
   // contributes its annotations
@@ -1473,9 +1565,9 @@ bool SchemaValidator::check_any_of(
 }
 
 bool SchemaValidator::check_one_of(
-  ERL_NIF_TERM term,
+  ERL_NIF_TERM               term,
   const std::vector<size_t>& schemas,
-  ValidationContext& ctx
+  ValidationContext&         ctx
 ) {
   size_t count = 0;
   for (size_t off : schemas) {
@@ -1503,9 +1595,9 @@ bool SchemaValidator::check_one_of(
 }
 
 bool SchemaValidator::check_all_of(
-  ERL_NIF_TERM term,
+  ERL_NIF_TERM               term,
   const std::vector<size_t>& schemas,
-  ValidationContext& ctx
+  ValidationContext&         ctx
 ) {
   // Run each schema against the real context so its own errors are reported
   for (size_t off : schemas) {
@@ -1519,10 +1611,10 @@ bool SchemaValidator::check_all_of(
 }
 
 bool SchemaValidator::check_if_then_else(
-  ERL_NIF_TERM term,
-  size_t if_off,
-  size_t then_off,
-  size_t else_off,
+  ERL_NIF_TERM       term,
+  size_t             if_off,
+  size_t             then_off,
+  size_t             else_off,
   ValidationContext& ctx
 ) {
   size_t branch = matches(term, if_off, ctx, ctx.m_eval) ? then_off : else_off;
@@ -1534,9 +1626,9 @@ bool SchemaValidator::check_if_then_else(
 }
 
 bool SchemaValidator::check_prefix_items(
-  ERL_NIF_TERM term,
+  ERL_NIF_TERM               term,
   const std::vector<size_t>& offsets,
-  ValidationContext& ctx
+  ValidationContext&         ctx
 ) {
   if (!enif_is_list(m_env, term))
     return true;
@@ -1562,9 +1654,9 @@ bool SchemaValidator::check_prefix_items(
 }
 
 bool SchemaValidator::check_dependent_required(
-  ERL_NIF_TERM term,
-  const std::vector<std::pair<std::string, std::vector<std::string>>>& deps,
-  ValidationContext& ctx
+  ERL_NIF_TERM          term,
+  const StrToVecStrVec& deps,
+  ValidationContext&    ctx
 ) {
   if (!enif_is_map(m_env, term))
     return true;
@@ -1595,9 +1687,9 @@ bool SchemaValidator::check_dependent_required(
 }
 
 bool SchemaValidator::check_dependent_schemas(
-  ERL_NIF_TERM term,
-  const std::vector<std::pair<std::string, size_t>>& deps,
-  ValidationContext& ctx
+  ERL_NIF_TERM           term,
+  const StrToIntPairVec& deps,
+  ValidationContext&     ctx
 ) {
   if (!enif_is_map(m_env, term))
     return true;
@@ -1714,7 +1806,7 @@ bool SchemaValidator::equal_encoded(ERL_NIF_TERM term, const uint8_t* buf, size_
       for (uint64_t i = 0; i < count; ++i) {
         uint64_t klen = 0;
         if (!read_varint_at(buf, len, pos, klen) || klen > len - pos) return false;
-        std::string key(reinterpret_cast<const char*>(buf + pos), klen);
+        std::string_view key(reinterpret_cast<const char*>(buf + pos), klen);
         pos += klen;
         ERL_NIF_TERM value;
         if (!get_map_field(term, key, &value)) return false;
@@ -1772,8 +1864,9 @@ bool SchemaValidator::terms_equal(ERL_NIF_TERM a, ERL_NIF_TERM b) {
     if (!iter_opt) return false;
     ERL_NIF_TERM key, value;
     for (auto& iter = iter_opt.value(); iter.get_pair(&key, &value); iter.next()) {
-      std::string name;
-      if (!get_string(key, name)) return false;
+      std::string scratch;   // holds atom keys only
+      std::string_view name;
+      if (!key_view(key, scratch, name)) return false;
       ERL_NIF_TERM other;
       if (!get_map_field(b, name, &other) || !terms_equal(value, other)) return false;
     }
@@ -1870,8 +1963,9 @@ bool SchemaValidator::check_pattern_properties(
 
   ERL_NIF_TERM key, value;
   for (auto& iter = iter_opt.value(); iter.get_pair(&key, &value); iter.next()) {
-    std::string name;
-    if (!get_string(key, name))
+    std::string scratch;   // holds atom keys only
+    std::string_view name;
+    if (!key_view(key, scratch, name))
       continue;
     for (const auto& [pidx, offset] : entries) {
       if (pidx >= m_schema.patterns.size())
@@ -1884,7 +1978,7 @@ bool SchemaValidator::check_pattern_properties(
       if (hit.status != RegexMatch::Status::Match)
         continue;
 
-      if (ctx.m_eval) ctx.m_eval->props.insert(name);
+      if (ctx.m_eval) ctx.m_eval->props.insert(std::string(name));
       ERL_NIF_TERM name_term = binary_term(name);
       ctx.m_path.push_back(name_term);
       ++ctx.m_current_depth;
@@ -1911,8 +2005,9 @@ bool SchemaValidator::check_property_names(ERL_NIF_TERM term, size_t schema_offs
 
   ERL_NIF_TERM key, value;
   for (auto& iter = iter_opt.value(); iter.get_pair(&key, &value); iter.next()) {
-    std::string name;
-    if (!get_string(key, name))
+    std::string scratch;   // holds atom keys only
+    std::string_view name;
+    if (!key_view(key, scratch, name))
       continue;
 
     ERL_NIF_TERM name_term = binary_term(name);
@@ -1939,12 +2034,7 @@ bool check_format_value(ErlNifEnv* env, ERL_NIF_TERM term, std::string_view form
   std::string_view text(reinterpret_cast<const char*>(bin.data), bin.size);
   if (format == "regex") {
     // A regex format value is valid when it compiles
-    try {
-      SchemaRegex compiled{std::string(text)};
-      return true;
-    } catch (const SchemaRegexError&) {
-      return false;
-    }
+    return SchemaRegex::compiles(std::string(text));
   }
   bool known = false;
   return formats::check(format, text, known);

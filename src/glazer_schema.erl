@@ -26,7 +26,7 @@ ok = glazer_schema:validate(<<"https://example.com/user.json">>, #{<<"name">> =>
 
 -export([register/1, register/2, register/3, register_group/1, register_group/2, unregister/1,
          fetch/1, 'fetch!'/1, version/1, list/0,
-         validate/2, validate/3, validate_term/2, validate_term/3,
+         validate/2, validate/3, validate_json/2, validate_term/2, validate_term/3,
          name_of/1, register_handle/3, resolve_refs/2,
          intern/2, clear_interned/0,
          compile/1, compile/2, compile_file/1, compile_file/2]).
@@ -579,6 +579,27 @@ validate_compiled(Compiled, Data, []) ->
   glazer:schema_validate(Compiled, Data);
 validate_compiled(Compiled, Data, Options) ->
   glazer:schema_validate(Compiled, Data, Options).
+
+-doc """
+Validate JSON text against a compiled schema. The result is the same as
+decoding the text with `glazer_json:decode/1` and calling `validate/2` on the
+term. When the schema is compiled, the text is checked as it is read, with no
+term built, if that check can decide. Anything else (escapes in strings,
+integers of 19 or more digits, deep nesting, a schema over 64 names per
+object, malformed text) is decoded and validated in full.
+
+Pass a compiled handle, not a name: a name is resolved by `validate/3`.
+""".
+-spec validate_json(compiled() | name(), binary()) -> ok | {error, term()}.
+validate_json({schema, _} = Compiled, Json) when is_binary(Json) ->
+  case glazer:schema_validate_json(Compiled, Json) of
+    ok       -> ok;
+    fallback -> validate(Compiled, glazer_json:decode(Json))
+  end;
+validate_json(Ref, Json) when is_reference(Ref) ->
+  validate_json({schema, Ref}, Json);
+validate_json(Name, Json) ->
+  validate(Name, glazer_json:decode(Json)).
 
 -doc """
 Compile `Schema` and validate `Data` in one call. Each call compiles the schema

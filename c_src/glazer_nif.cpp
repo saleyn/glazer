@@ -185,6 +185,7 @@ static ErlNifFunc nif_funcs[] = {
   {"compile_schema", 2, nif_compile_schema, 0},
   {"schema_validate",       2, nif_validate,       0},
   {"schema_validate",       3, nif_validate,       0},
+  {"schema_validate_json",  2, nif_validate_json,  0},
   {"schema_validate_term",  2, nif_validate_term,  0},
   {"schema_validate_term",  3, nif_validate_term,  0},
 };

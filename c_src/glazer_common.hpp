@@ -44,6 +44,10 @@ namespace glz {
 //-----------------------------------------------------------------------------
 inline ErlNifTermType fast_term_type(ErlNifEnv* env, ERL_NIF_TERM term)
 {
+#ifdef GLAZER_SHIM_TERMS
+  // The erl_nif shim's terms are cell indices, not BEAM tagged words. Ask the shim.
+  return enif_term_type(env, term);
+#else
   auto x = static_cast<uintptr_t>(term);
   switch (x & 0x3) {
     case 0x1:
@@ -71,6 +75,7 @@ inline ErlNifTermType fast_term_type(ErlNifEnv* env, ERL_NIF_TERM term)
     }
   }
   return enif_term_type(env, term);
+#endif
 }
 
 // Called from nif_load to verify fast_term_type tag-bit assumptions match

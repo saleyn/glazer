@@ -46,12 +46,12 @@ static constexpr size_t SCHEMA_DIRTY_THRESHOLD_CONSTRAINTS = 100;
 //-----------------------------------------------------------------------------
 // Resource type for compiled schemas
 //
-// Holds a shared_ptr to CompiledSchema so it's reference-counted and
-// automatically deleted when all Erlang references are released.
+// Owns the CompiledSchema. The BEAM keeps the resource alive while Erlang
+// references exist and runs the destructor when the last one is released.
 //-----------------------------------------------------------------------------
 
 struct SchemaResource {
-  std::shared_ptr<CompiledSchema> schema;
+  std::unique_ptr<CompiledSchema> schema;
 };
 
 extern ErlNifResourceType* SCHEMA_RESOURCE_TYPE;
@@ -64,6 +64,7 @@ void schema_resource_cleanup(ErlNifEnv* env, void* obj);
 
 ERL_NIF_TERM nif_compile_schema(ErlNifEnv* env, int argc, const ERL_NIF_TERM argv[]);
 ERL_NIF_TERM nif_validate(ErlNifEnv* env, int argc, const ERL_NIF_TERM argv[]);
+ERL_NIF_TERM nif_validate_json(ErlNifEnv* env, int argc, const ERL_NIF_TERM argv[]);
 ERL_NIF_TERM nif_validate_term(ErlNifEnv* env, int argc, const ERL_NIF_TERM argv[]);
 
 //-----------------------------------------------------------------------------

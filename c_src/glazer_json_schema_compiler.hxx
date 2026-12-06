@@ -116,11 +116,11 @@ std::pair<bool, CompiledSchema> SchemaCompiler::compile(
     result.resource_of[result.program_offsets[i]] = m_program_docs[i];
   for (const auto& [def, idx] : anchor_programs)
     result.dynamic_anchors[def.doc][def.name] = result.program_offsets[idx];
-  result.patterns = m_patterns;
+  result.patterns = std::move(m_patterns);
   result.numbers = m_numbers;
   result.track_annotations = m_track_annotations;
   result.total_constraints = m_total_constraints;
-  return {true, result};
+  return {true, std::move(result)};
 }
 
 size_t SchemaCompiler::new_program() {
@@ -525,9 +525,9 @@ bool SchemaCompiler::intern_regex(const std::string& pattern_str, size_t& patter
   }
 #endif
   try {
-    auto regex = std::make_shared<SchemaRegex>(pattern_str);
+    auto regex = std::make_unique<SchemaRegex>(pattern_str);
     pattern_idx = m_patterns.size();
-    m_patterns.push_back(regex);
+    m_patterns.push_back(std::move(regex));
     m_pattern_cache[pattern_str] = pattern_idx;
     return true;
   } catch (const SchemaRegexError& e) {

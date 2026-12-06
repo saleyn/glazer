@@ -68,7 +68,7 @@ private:
   std::unordered_set<std::string> m_dynamic_names;      // names used by compiled $dynamicRef
   std::unordered_map<std::string, std::string> m_aliases; // retrieval URL -> canonical ($id) URI
   bool m_skip_id = false;   // the next schema's $id is already resolved into m_base
-  std::vector<std::shared_ptr<SchemaRegex>> m_patterns;
+  std::vector<std::unique_ptr<SchemaRegex>> m_patterns;
   std::vector<Number> m_numbers;
   bool m_track_annotations = false;   // an unevaluated* keyword was compiled   // numeric keyword values (see compile_number_keyword)
   std::unordered_map<std::string, size_t> m_pattern_cache;  // O(1) deduplication

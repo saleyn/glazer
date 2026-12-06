@@ -234,6 +234,10 @@ public:
   // "pcre2" or "srell"
   static const char* engine();
 
+  // Whether `pattern` compiles: the same test as constructing a SchemaRegex,
+  // without the JIT step, which a one-off check does not need.
+  static bool compiles(const std::string& pattern);
+
 private:
 #if defined(GLAZER_HAVE_PCRE2)
   pcre2_code_8* m_code = nullptr;
@@ -260,6 +264,18 @@ inline SchemaRegex::SchemaRegex(const std::string& pattern, Mode mode) {
     throw SchemaRegexError(std::string(reinterpret_cast<const char*>(message)) +
                            " at offset " + std::to_string(offset));
   }
+}
+
+inline bool SchemaRegex::compiles(const std::string& pattern) {
+  std::string translated = ecma_to_short_properties(pattern);
+  int error = 0;
+  PCRE2_SIZE offset = 0;
+  pcre2_code_8* code = pcre2_compile(reinterpret_cast<PCRE2_SPTR>(translated.data()),
+                                     translated.size(), PCRE2_UTF, &error, &offset, nullptr);
+  if (!code)
+    return false;
+  pcre2_code_free(code);
+  return true;
 }
 
 inline SchemaRegex::~SchemaRegex() {
@@ -297,6 +313,15 @@ inline SchemaRegex::SchemaRegex(const std::string& pattern, Mode mode) : m_mode(
     m_regex = srell::u8cregex(ecma_to_short_properties(pattern), srell::regex_constants::ECMAScript);
   } catch (const std::exception& e) {
     throw SchemaRegexError(e.what());
+  }
+}
+
+inline bool SchemaRegex::compiles(const std::string& pattern) {
+  try {
+    srell::u8cregex regex(ecma_to_short_properties(pattern), srell::regex_constants::ECMAScript);
+    return true;
+  } catch (const std::exception&) {
+    return false;
   }
 }
 

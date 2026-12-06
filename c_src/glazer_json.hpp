@@ -2254,7 +2254,11 @@ private:
   bool encode_member_key(ERL_NIF_TERM key)
   {
     // Fast path: atom keys with cached escaped representation (key + colon).
+#ifdef GLAZER_SHIM_TERMS
+    if (enif_term_type(m_env, key) == ERL_NIF_TERM_TYPE_ATOM) {
+#else
     if ((static_cast<uintptr_t>(key) & 0x3F) == 0x0B) {
+#endif
       size_t cached_len;
       const char* cached = m_atom_cache->lookup(key, cached_len);
       if (cached) {

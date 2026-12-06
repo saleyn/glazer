@@ -1,6 +1,9 @@
 # Schema Validation Guide
 
-Glazer validates Erlang terms and decoded JSON or YAML against [JSON Schema 2020-12](https://json-schema.org/specification) using a native (C++) validator. A schema is compiled once into bytecode, and each validation runs that bytecode against a term, so validating many documents against one schema is cheap.
+Glazer validates Erlang terms and decoded JSON or YAML against [JSON Schema
+2020-12](https://json-schema.org/specification) using a native (C++) validator.
+A schema is compiled once into bytecode, and each validation runs that bytecode
+against a term, so validating many documents against one schema is cheap.
 
 This guide covers:
 
@@ -37,16 +40,16 @@ This guide covers:
   - [Regular expressions](#regular-expressions)
   - [Data model: what gets validated](#data-model-what-gets-validated)
   - [Limits, known issues and what is not supported](#limits-known-issues-and-what-is-not-supported)
+  - [JSON-RPC envelope schema](#json-rpc-envelope-schema)
   - [Schema registry](#schema-registry)
   - [Performance](#performance)
+  - [Benchmarking schema validation](#benchmarking-schema-validation)
   - [Troubleshooting](#troubleshooting)
   - [Conformance testing](#conformance-testing)
   - [Standards compliance](#standards-compliance)
     - [Formats](#formats-1)
     - [Regular expressions](#regular-expressions-1)
     - [Deviations](#deviations)
-
----
 
 ## Quick start
 
@@ -102,8 +105,6 @@ ok = glazer_schema:validate_term(Schema, #{~"name" => ~"Ann", ~"age" => 3}).
 ```elixir
 :ok = Glazer.Schema.validate_term(schema, %{"name" => "Ann", "age" => 3})
 ```
-
----
 
 ## Compiling schemas
 
@@ -177,16 +178,34 @@ A schema with a top-level `$id` is registered under that `$id` (without any frag
 {:ok, d} = Glazer.Schema.compile(schema, registry: false)   # not registered
 ```
 
-- A schema with no `$id` can be given a name with `{name, Name}`, and is then registered like any named schema: `glazer_schema:fetch(Name)` and `validate(Name, Data)` work. If the schema has a `$id`, the name must equal it (without any fragment). A different name is an error, because two names for one schema would split its identity: `$ref` finds it by `$id`, and `validate` finds it by name.
-- A schema with no `$id` and no `name` is keyed by the schema together with its compile options (`refs`, `format_assertion`). Changing either gives a separate entry.
-- A schema with `$id` is one named entry. Compiling it again with the same options is unchanged; a different schema under the same `$id` creates a new version.
-- If a schema refers to registered documents with `$ref`, those documents are part of the options that the entry is keyed on. Changing a referenced document makes the next compile recompile.
+- A schema with no `$id` can be given a name with `{name, Name}`, and is then
+  registered like any named schema: `glazer_schema:fetch(Name)` and
+  `validate(Name, Data)` work. If the schema has a `$id`, the name must equal it
+  (without any fragment). A different name is an error, because two names for
+  one schema would split its identity: `$ref` finds it by `$id`, and `validate`
+  finds it by name.
+- A schema with no `$id` and no `name` is keyed by the schema together with its
+  compile options (`refs`, `format_assertion`). Changing either gives a separate
+  entry.
+- A schema with `$id` is one named entry. Compiling it again with the same
+  options is unchanged; a different schema under the same `$id` creates a new
+  version.
+- If a schema refers to registered documents with `$ref`, those documents are
+  part of the options that the entry is keyed on. Changing a referenced document
+  makes the next compile recompile.
 - Compile errors are never stored.
-- Stored entries stay in the VM until `glazer_schema:clear_interned/0` is called. Each new entry triggers a global garbage collection, and entries are never removed on their own. For schemas built per request (for example with values embedded from user input), pass `{registry, false}` so the registry does not grow without bound.
+- Stored entries stay in the VM until `glazer_schema:clear_interned/0` is
+  called. Each new entry triggers a global garbage collection, and entries are
+  never removed on their own. For schemas built per request (for example with
+  values embedded from user input), pass `{registry, false}` so the registry
+  does not grow without bound.
 
 ### Register once, validate by name
 
-Compilation parses the schema and checks it, so do it once, at startup or deploy. Register the schema under a name, then validate by that name from anywhere. Validation reads the compiled schema from the registry, so no handle has to be cached in your own code:
+Compilation parses the schema and checks it, so do it once, at startup or
+deploy. Register the schema under a name, then validate by that name from
+anywhere. Validation reads the compiled schema from the registry, so no handle
+has to be cached in your own code:
 
 **Erlang**
 
@@ -214,11 +233,11 @@ defmodule UserSchema do
 end
 ```
 
-Call `register/0` once at startup. Registering the same schema again is a no-op, so calling it twice is safe. If the schema has a top-level `$id`, `register(Schema)` (without a name) uses the `$id` as the name instead.
+Call `register/0` once at startup. Registering the same schema again is a no-op,
+so calling it twice is safe. If the schema has a top-level `$id`,
+`register(Schema)` (without a name) uses the `$id` as the name instead.
 
 If you need a handle rather than a name, for example for a schema built per request, use `compile` with `{registry, false}` and keep the returned handle yourself. See [Registry by default](#registry-by-default).
-
----
 
 ## Validating data
 
@@ -242,8 +261,11 @@ ok               = glazer_schema:validate_term(Schema, Data, Options).
 :ok              = Glazer.Schema.validate_term(schema, data, options)
 ```
 
-- `validate/2,3` takes a compiled schema, either the `{schema, Resource}` tuple from `compile/1` or the bare resource.
-- `validate_term/2,3` takes the uncompiled schema map and **compiles it on every call**. Use it for tests and one-off checks; use `compile` plus `validate` for anything called repeatedly.
+- `validate/2,3` takes a compiled schema, either the `{schema, Resource}` tuple
+  from `compile/1` or the bare resource.
+- `validate_term/2,3` takes the uncompiled schema map and **compiles it on every
+  call**. Use it for tests and one-off checks; use `compile` plus `validate` for
+  anything called repeatedly.
 
 `Data` is an Erlang term in the decoded-JSON shape:
 
@@ -257,8 +279,6 @@ ok               = glazer_schema:validate_term(Schema, Data, Options).
 | `null` | the atom `null` by default, or the value set by the `null` application env key (see `glazer`) |
 
 Atom-keyed maps are supported: a `properties` or `required` name `~"name"` matches either the binary key `~"name"` or the existing atom `name`. Keys that do not correspond to an existing atom are never created.
-
----
 
 ## Reading errors
 
@@ -403,8 +423,6 @@ def format_error(reason) do
 end
 ```
 
----
-
 ## Validation options
 
 Options for `validate/3` and `validate_term/3` are a list of atoms and `{Key, Value}` tuples:
@@ -453,8 +471,6 @@ Unknown options are ignored.
 
 A validation that was cut short is never reported as `ok`, even inside `not` or `anyOf`. In collect mode the timeout error is appended to whatever genuine errors were found before the deadline. Errors that would only be known after the deadline are not recorded.
 
----
-
 ## Compile options
 
 **Erlang**
@@ -487,8 +503,6 @@ A validation that was cut short is never reported as `ok`, even inside `not` or 
 | `{format_assertion, Bool}` | `true` | When `true`, `format` is enforced. When `false`, `format` is an annotation only. See [Formats](#formats). |
 
 Any other option is rejected by the compiler. A non-boolean `registry` value returns `{error, ~"registry must be true or false"}`.
-
----
 
 ## Supported keywords
 
@@ -547,8 +561,6 @@ Recursive schemas work through `$ref`. Self-references are bounded by the depth 
 ### Unevaluated keywords
 
 `unevaluatedProperties` and `unevaluatedItems` consider properties and items that were evaluated by sibling and applicator subschemas (`properties`, `patternProperties`, `prefixItems`, `items`, `contains`, `allOf`, `anyOf`, `oneOf`, `if`/`then`/`else`, `$ref`, and so on), as 2020-12 requires.
-
----
 
 ## References and documents
 
@@ -619,8 +631,6 @@ Schemas that refer to each other are registered together, as a group: `glazer_sc
   Glazer.Schema.compile(%{"type" => "object",
                           "properties" => %{"home" => %{"$ref" => "https://example.com/address.json"}}})
 ```
-
----
 
 ## Formats
 
@@ -705,8 +715,6 @@ ok = glazer_schema:validate(C, ~"not-an-email").
 :ok = Glazer.Schema.validate(c, "not-an-email")
 ```
 
----
-
 ## Regular expressions
 
 `pattern` and `patternProperties` use the regular expression engine built into the NIF. The `glazer:info/0` map reports which one: `regex_engine => pcre2` or `srell`.
@@ -716,8 +724,6 @@ ok = glazer_schema:validate(C, ~"not-an-email").
 - The regular expression dialect is the one 2020-12 specifies (ECMA-262 style). Syntax the chosen engine does not support may be rejected at compile time.
 - Under the SRELL engine, patterns with nested quantifiers (for example `(a+)+`) are rejected at compile time to avoid catastrophic backtracking.
 
----
-
 ## Data model: what gets validated
 
 - **Strings** are UTF-8 binaries. `minLength` and `maxLength` count code points.
@@ -726,8 +732,6 @@ ok = glazer_schema:validate(C, ~"not-an-email").
 - **Arrays** are Erlang lists.
 - **Booleans** are the atoms `true` and `false`.
 - **Null** is the atom `null` unless you configured another atom (`{glazer, [{null, nil}]}`); data uses that atom.
-
----
 
 ## Limits, known issues and what is not supported
 
@@ -745,8 +749,6 @@ ok = glazer_schema:validate(C, ~"not-an-email").
 - Remote `$ref` fetching. Pass documents with `refs`.
 - Draft 3, 4, 6, 7 and 2019-09 keyword forms (for example `dependencies`, `additionalItems` with array-form `items`, `$recursiveRef`). Use 2020-12 forms.
 - ECMAScript-only regex syntax that the engine does not support (such patterns may be rejected at compile time).
-
----
 
 ## JSON-RPC envelope schema
 
@@ -817,8 +819,6 @@ How it is stored and why:
 
 The registry holds schemas only for the life of the VM. Persist the source schema yourself if you need it across restarts, and register it again at startup. Register referenced documents before the schemas that `$ref` them, or at least in the same startup step; a `$ref` is resolved when the schema is compiled.
 
----
-
 ## Performance
 
 - **Register once.** Compilation is the expensive step; register schemas at startup, or keep the `{schema, Resource}` handle when you do not use the registry.
@@ -829,12 +829,14 @@ The registry holds schemas only for the life of the VM. Persist the source schem
 
 - **Measure before you tune.** `make benchmark-sv` compares glazer with other Elixir JSON Schema libraries. See [Benchmarking schema validation](#benchmarking-schema-validation).
 
----
-
 ## Benchmarking schema validation
 
+Run the following to obtain performance comparison with other libraries (use
+SKIP_PRECOMPILED_NIF if you don't want the benchmark to download precompiled
+glazer.so image):
+
 ```sh
-$ make benchmark-sv
+$ SKIP_PRECOMPILED_NIF=1 make benchmark-sv
 ```
 
 The target builds the NIF with `-O3` and without PGO. Do not pass `OPTIMIZE=1` with it, because a command-line `OPTIMIZE` overrides the target's setting.
@@ -860,19 +862,18 @@ Method:
 Output from one run (`optimization: O3`, no PGO), in µs:
 
 ```
+(numbers in µs)
 library              twitter (616.7K)         openrtb (1.2K)           small (0.1K)
                     compile   validate      compile   validate      compile   validate
 ----------------------------------------------------------------------------------------
-glazer                884.8     2506.9        238.1       43.2         18.3        2.7
-ex_json_schema       5007.0    20349.2       4183.8      124.0       6179.0       73.2
-json_xema           34331.7     4744.7      14944.5       34.6       2947.1        7.5
-exonerate          518740.1     6088.7     591185.3      123.1      67092.4       10.7
-jsv                   354.9     4239.7        810.1       57.0         55.3        5.0
+glazer                133.6      452.9        139.5        6.0         41.2        0.6
+ex_json_schema       2864.6     8846.3       2608.7      112.6       1885.7       13.3
+json_xema           13304.1     1748.5       8104.0       24.3        885.0        4.0
+jsv                   211.6     1959.2        244.7       32.5         43.9        4.6
+exonerate          210173.9     3202.1     273087.1       42.6      37848.9        4.4
 ```
 
 Results depend on the machine and on the build (see [Benchmarking](performance.md#benchmarking)). Run the benchmark on your own hardware before you rely on these numbers.
-
----
 
 ## Troubleshooting
 
@@ -889,8 +890,6 @@ Results depend on the machine and on the build (see [Benchmarking](performance.m
 **`max_depth_exceeded`.** The data is more deeply nested than `max_depth`. Raise the limit only if the data legitimately needs it.
 
 **Validation is slow.** Check that you compile once. If you use `collect_all_errors` on large arrays with many errors, set `{max_errors, N}`.
-
----
 
 ## Conformance testing
 

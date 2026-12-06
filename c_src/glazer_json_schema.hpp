@@ -17,6 +17,8 @@
 #include <tuple>
 #include <unordered_map>
 #include <unordered_set>
+
+#include "glazer_common.hpp"  // fast_term_type
 #include <variant>
 
 #include "glazer_bigint.hpp"
@@ -25,6 +27,7 @@
 #include <erl_nif.h>
 
 #include "glazer_regex.hpp"
+#include "glazer_json_schema_fast.hpp"
 
 #include "glazer_atoms.hpp"
 
@@ -231,7 +234,7 @@ inline ERL_NIF_TERM number_to_term(ErlNifEnv* env, const Number& n) {
 }
 
 struct CompiledSchema {
-  using PatternsVec = std::vector<std::shared_ptr<SchemaRegex>>;
+  using PatternsVec = std::vector<std::unique_ptr<SchemaRegex>>;
   using RefsVec     = std::vector<std::shared_ptr<CompiledSchema>>;
   using DefsSet     = std::unordered_set<std::string>;
 
@@ -254,6 +257,9 @@ struct CompiledSchema {
   DefsSet              definitions;           // Definition names
   size_t               total_constraints = 0;
   std::string          definition_name;       // Empty if root schema
+  // Accept-only fast path for the root schema; null when it is not built or
+  // the schema uses a keyword it does not handle. See glazer_json_schema_fast.hpp.
+  std::unique_ptr<const FastSchema> fast;
 };
 
 //-----------------------------------------------------------------------------
@@ -367,7 +373,31 @@ enum class JSONType : uint8_t {
   OBJECT   = 1 << 6,
 };
 
+inline JSONType term_to_type_slow(ErlNifEnv* env, ERL_NIF_TERM term);
+
+// Classifies a term as a JSON value. The common types come from the tag bits
+// (fast_term_type); anything else goes through the enif_is_* chain below.
 inline JSONType term_to_type(ErlNifEnv* env, ERL_NIF_TERM term) {
+  switch (fast_term_type(env, term)) {
+    case ERL_NIF_TERM_TYPE_INTEGER: return JSONType::INTEGER;
+    case ERL_NIF_TERM_TYPE_FLOAT:   return JSONType::FLOAT;
+    case ERL_NIF_TERM_TYPE_LIST:    return JSONType::ARRAY;
+    case ERL_NIF_TERM_TYPE_MAP:     return JSONType::OBJECT;
+    case ERL_NIF_TERM_TYPE_ATOM:
+      if (enif_is_identical(term, AM_TRUE) || enif_is_identical(term, AM_FALSE))
+        return JSONType::BOOLEAN;
+      return JSONType::NULL_VAL;
+    case ERL_NIF_TERM_TYPE_BITSTRING:
+      // Only whole bytes are a JSON string; other bitstrings fall through to INVALID.
+      if (enif_is_binary(env, term)) return JSONType::STRING;
+      break;
+    default:
+      break;
+  }
+  return term_to_type_slow(env, term);
+}
+
+inline JSONType term_to_type_slow(ErlNifEnv* env, ERL_NIF_TERM term) {
   // Booleans are the atoms true/false; any other atom is treated as null
   // (the configured null atom, 'nil', or 'null').
   if (enif_is_atom(env, term)) {

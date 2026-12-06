@@ -8,6 +8,7 @@
 #pragma once
 
 #include "glazer_json_schema_nif.hpp"
+#include "glazer_json_schema_stream.hpp"
 
 namespace glz {
 
@@ -164,7 +165,10 @@ ERL_NIF_TERM nif_compile_schema(ErlNifEnv* env, int argc, const ERL_NIF_TERM arg
   }
 
   new (res) SchemaResource();
-  res->schema = std::make_shared<CompiledSchema>(compiled_schema);
+  res->schema = std::make_unique<CompiledSchema>(std::move(compiled_schema));
+  // Compile options can change what is valid, so the fast path is built only without them.
+  if (argc == 1)
+    res->schema->fast = FastSchema::compile(env, schema_term);
 
   ERL_NIF_TERM resource_term = enif_make_resource(env, res);
   enif_release_resource(res);
@@ -271,6 +275,16 @@ inline ERL_NIF_TERM validate_impl(ErlNifEnv* env, int argc, const ERL_NIF_TERM a
     }
   }
 
+  // The fast path accepts only valid values. Anything else, including a
+  // rejection, goes to the bytecode validator for the verdict and the errors.
+  // It does not model timeout_ms, which can cut a walk short and report a
+  // timeout even for valid data, so it runs only when no timeout is set.
+  if (res->schema->fast && opts.timeout_ms == 0 &&
+      res->schema->fast->accepts(env, data_term, opts.max_depth)) {
+    update_reduction_count(env, estimated_work_us / 10);
+    return AM_OK;
+  }
+
   // Run validation
   SchemaValidator validator(env, *res->schema);
   auto [success, result_term] = validator.validate(
@@ -293,6 +307,30 @@ inline ERL_NIF_TERM nif_validate_dirty(ErlNifEnv* env, int argc, const ERL_NIF_T
 
 ERL_NIF_TERM nif_validate(ErlNifEnv* env, int argc, const ERL_NIF_TERM argv[]) {
   return validate_impl(env, argc, argv, true);
+}
+
+// schema_validate_json(Schema, Json): ok when the text is valid, read without
+// building a term. Otherwise `fallback`, and the caller decodes the text and
+// validates the term, which gives the verdict and the errors.
+ERL_NIF_TERM nif_validate_json(ErlNifEnv* env, int argc, const ERL_NIF_TERM argv[]) {
+  if (argc != 2)
+    return enif_make_badarg(env);
+
+  int schema_arity;
+  const ERL_NIF_TERM* schema_items;
+  if (!enif_get_tuple(env, argv[0], &schema_arity, &schema_items) || schema_arity != 2)
+    return enif_make_badarg(env);
+  SchemaResource* res;
+  if (!enif_get_resource(env, schema_items[1], SCHEMA_RESOURCE_TYPE, (void**)&res))
+    return enif_make_badarg(env);
+  ErlNifBinary text;
+  if (!enif_inspect_binary(env, argv[1], &text))
+    return enif_make_badarg(env);
+
+  ValidationOptions defaults;
+  if (res->schema->fast && res->schema->fast->accepts_json(text.data, text.size, defaults.max_depth))
+    return AM_OK;
+  return enif_make_atom(env, "fallback");
 }
 
 ERL_NIF_TERM nif_validate_term(ErlNifEnv* env, int argc, const ERL_NIF_TERM argv[]) {

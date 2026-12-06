@@ -33,6 +33,7 @@ config :glazer, null: nil
          json_minify/1, json_prettify/1,
          json_query/2, json_query/3, json_scan/1, json_scan/2,
          compile_schema/1, compile_schema/2, schema_validate/2, schema_validate/3,
+         schema_validate_json/2,
          schema_validate_term/2, schema_validate_term/3,
          format_error/2]).
 
@@ -186,6 +187,10 @@ schema_validate(_CompiledSchema, _Data) ->
 
 -doc false.
 schema_validate(_CompiledSchema, _Data, _Options) ->
+  ?NOT_LOADED_ERROR.
+
+-doc false.
+schema_validate_json(_CompiledSchema, _Json) ->
   ?NOT_LOADED_ERROR.
 
 -doc false.

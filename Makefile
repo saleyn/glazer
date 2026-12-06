@@ -5,7 +5,7 @@ endif
 # Parallel build: one job per CPU. Override with JOBS=n (JOBS=1 for serial).
 # Only set -j if not already set by parent make (via jobserver).
 # Windows sets NUMBER_OF_PROCESSORS; macOS has sysctl hw.ncpu; Linux has nproc.
-ifeq (,$(findstring j,$(MAKEFLAGS)))
+ifeq (,$(filter -j%,$(MAKEFLAGS)))
   ifndef JOBS
     ifeq ($(OS),Windows_NT)
       JOBS := $(NUMBER_OF_PROCESSORS)
