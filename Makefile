@@ -73,6 +73,7 @@ help:
 	@echo "  benchmark-sv   Benchmark schema validation against other Elixir JSON Schema libraries"
 	@echo "  deps           Fetch mix dependencies"
 	@echo "  doc            Generate documentation"
+	@echo "  info           Target library metadata"
 	@echo "  idna-tables    Regenerate c_src/glazer_idna_tables.hpp from ICU (needs icu-uc)"
 	@echo
 	@echo "Publishing:"
@@ -339,7 +340,6 @@ delete-release:
 	@git tag -d "$(vsn)" >/dev/null 2>&1 \
 	  && echo "Deleted local tag '$(vsn)'." \
 	  || echo "No local tag '$(vsn)'."
-
 
 cover:
 	mix test --cover

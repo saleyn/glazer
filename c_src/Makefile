@@ -273,7 +273,7 @@ optimize:
 	  $(MAKE) PRIV_DIR=$(PRIV_DIR) OBJ_DIR=$(OBJ_DIR) OPTIMIZE=0 PGO=generate all; \
 	  if [ -z "$$REBAR_BUILD_DIR" ]; then cd $(BASEDIR) && SKIP_NIF_RECOMPILE=1 REBAR_BARE_COMPILER_OUTPUT_DIR=$(REBAR_BARE_COMPILER_OUTPUT_DIR) $(REBAR) $(COMPILE); fi; \
 	  echo "===> PGO step 2/3: collect profile data"; \
-	  ERL_LIBS= REBAR_BARE_COMPILER_OUTPUT_DIR=$(REBAR_BARE_COMPILER_OUTPUT_DIR) escript $(BASEDIR)/bin/pgo-profile.es; \
+	  ERL_LIBS= REBAR_BARE_COMPILER_OUTPUT_DIR=$(if $(filter /%,$(REBAR_BARE_COMPILER_OUTPUT_DIR)),$(REBAR_BARE_COMPILER_OUTPUT_DIR),$(BASEDIR)/$(REBAR_BARE_COMPILER_OUTPUT_DIR)) escript $(BASEDIR)/bin/pgo-profile.es; \
 	  if [ -n "$(IS_CLANG)" ]; then \
 	    echo "===> PGO step 2b/3: merge clang profile data ($(LLVM_PROFDATA))"; \
 	    if [ -f "$(PGO_DIR)/default.profdata" ]; then \
