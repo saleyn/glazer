@@ -1752,12 +1752,10 @@ bool SchemaValidator::equal_encoded(ERL_NIF_TERM term, const uint8_t* buf, size_
       bool negative = buf[pos++] != 0;
       uint64_t n = 0;
       if (!read_varint_at(buf, len, pos, n) || n > len - pos) return false;
-      BigNum enc;
-      enc.mag.assign((n + 3) / 4, 0u);
+      BigNum::IntVec limbs((n + 3) / 4, 0u);
       for (size_t i = 0; i < n; ++i)
-        enc.mag[i / 4] |= uint32_t(buf[pos + i]) << (8 * (i % 4));
-      enc.negative = negative;
-      enc.trim();
+        limbs[i / 4] |= uint32_t(buf[pos + i]) << (8 * (i % 4));
+      auto enc = BigNum::from_magnitude(std::move(limbs), negative);
       pos += n;
       BigNum tb;
       if (BigNum::from_term(m_env, term, tb))
