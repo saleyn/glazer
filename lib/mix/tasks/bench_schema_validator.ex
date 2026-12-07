@@ -233,11 +233,12 @@ defmodule Mix.Tasks.BenchSchemaValidator do
     IO.puts("")
     IO.puts("(numbers in µs)")
 
-    pad = String.duplicate(" ", lib_w - 7)
+    # The row label is split over two header lines ("Schema" / "Validation Lib").
+    # bin/gen-bench-charts.py finds this table by those two lines.
     header1 = Enum.map_join(files_data, "", fn {label, _} ->
       "  " <> centre(label, group_w)
     end)
-    IO.puts("library" <> pad <> header1)
+    IO.puts("Schema" <> String.duplicate(" ", lib_w - 6) <> header1)
 
     sub = Enum.map_join(files_data, "", fn _ ->
       "  " <>
@@ -246,7 +247,7 @@ defmodule Mix.Tasks.BenchSchemaValidator do
       String.pad_leading("validate", col_w) <>
       String.duplicate(" ", sep)
     end)
-    IO.puts(String.duplicate(" ", lib_w) <> sub)
+    IO.puts("Validation Lib" <> String.duplicate(" ", lib_w - 14) <> sub)
 
     total_w = lib_w + (group_w + 2) * length(files_data)
     IO.puts(String.duplicate("-", total_w))

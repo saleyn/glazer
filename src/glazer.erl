@@ -35,7 +35,7 @@ config :glazer, null: nil
          compile_schema/1, compile_schema/2, schema_validate/2, schema_validate/3,
          schema_validate_json/2,
          schema_validate_term/2, schema_validate_term/3,
-         format_error/2]).
+         format_error/2, is_internal_fault/1]).
 
 -on_load(init/0).
 
@@ -208,6 +208,17 @@ Format an error message with `io_lib:format/2` and flatten to a binary.
 format_error(Format, Args) ->
   iolist_to_binary(io_lib:format(Format, Args)).
 
+%% True for the exceptions the NIF guard raises when the C++ side hit a fault
+%% (out of memory, or an unexpected C++ exception), as opposed to bad input.
+%% Code that catches decode errors must re-raise these instead of reporting
+%% them as `{error, Reason}`.
+-doc false.
+-spec is_internal_fault(term()) -> boolean().
+is_internal_fault(enomem) -> true;
+is_internal_fault({enomem, _}) -> true;
+is_internal_fault({internal_error, _}) -> true;
+is_internal_fault(_) -> false.
+
 -doc """
 Compile a [jq](https://jqlang.org/)-style path expression into a `path()`
 for use with `find/2`.
@@ -254,7 +265,7 @@ Return build information about the loaded NIF library:
                   (`make optimize` / `make PGO=use`)
 - `optimization`: a binary: `<<"none">>`, `<<"O1">>` (debug/ASan builds), `<<"O2">>`, or `<<"O3">>` (release)
 - `regex_engine`: `pcre2` or `srell`, the engine behind schema `pattern`
-                  and `format` (see `c_src/glazer_regex.hpp`)
+                  and `format` (see `c_src/core/glazer_regex.hpp`)
 
 ## Example
 

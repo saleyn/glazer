@@ -1,8 +1,8 @@
 // vim:ts=2:sw=2:et
 // Definitions of the atom and runtime-null globals declared extern in
-// glazer_atoms.hpp. Defined once here, so every translation unit shares
+// glazer_atoms_nif.hpp. Defined once here, so every translation unit shares
 // the same values set by init_atoms() in nif_load().
-#include "glazer_atoms.hpp"
+#include "glazer_atoms_nif.hpp"
 
 namespace glz {
 
@@ -61,6 +61,7 @@ ERL_NIF_TERM AM_INFINITY;
 ERL_NIF_TERM AM_NAN;
 ERL_NIF_TERM AM_NEG_INFINITY;
 ERL_NIF_TERM AM_ENCODE_ERROR;
+ERL_NIF_TERM AM_INTERNAL_ERROR;
 ERL_NIF_TERM AM_INVALID_INPUT;
 ERL_NIF_TERM AM_INVALID_NUMBER_FORMAT;
 ERL_NIF_TERM AM_COMPLETE;
@@ -173,6 +174,7 @@ void init_atoms(ErlNifEnv* env)
   AM_INFINITY                  = enif_make_atom(env, "infinity");
   AM_INTEGER                   = enif_make_atom(env, "integer");
   AM_INVALID_FIELD_VALUE       = enif_make_atom(env, "invalid_field_value");
+  AM_INTERNAL_ERROR            = enif_make_atom(env, "internal_error");
   AM_INVALID_INPUT             = enif_make_atom(env, "invalid_input");
   AM_INVALID_NUMBER_FORMAT     = enif_make_atom(env, "invalid_number_format");
   AM_INVALID_PATH              = enif_make_atom(env, "invalid_path");

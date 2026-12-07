@@ -36,12 +36,12 @@ defmodule Glazer do
   - `jq_support`: Whether libjq is available for `Glazer.JSON.query!/2` (which calls `:glazer_json.query/2`)
   """
   @type info :: %{
-    app_version: binary,
-    version: binary,
-    pgo: boolean,
+    app_version:  binary,
+    version:      binary,
+    pgo:          boolean,
     optimization: binary,
     regex_engine: {:pcre2, :static | :dynamic} | {:srell, :static},
-    jq_support: boolean
+    jq_support:   boolean
   }
 
   @doc """
@@ -60,7 +60,7 @@ defmodule Glazer do
   `{:error, :invalid_number_format}` for anything else.
   """
   @spec decode_integer(binary | iolist) :: {:ok, integer} | {:error, :invalid_number_format}
-  def decode_integer(string), do: :glazer.try_decode_integer(string)
+  defdelegate decode_integer(string), to: :glazer, as: :try_decode_integer
 
   @doc """
   Like `decode_integer/1`, but returns the integer directly and raises
@@ -69,7 +69,7 @@ defmodule Glazer do
   @spec decode_integer!(binary | iolist) :: integer
   def decode_integer!(string) do
     case :glazer.try_decode_integer(string) do
-      {:ok, int} -> int
+      {:ok,    int} -> int
       {:error, why} -> raise Glazer.ParseError, message: to_string(why)
     end
   end

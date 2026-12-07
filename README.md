@@ -199,9 +199,13 @@ runs the EUnit test suite via `rebar3 eunit`.
   3–27× faster than `ex_json_schema`. Schema compilation is about 3× faster than `jsv` for
   the openrtb and small schemas, but `jsv` compiles the twitter schema about 2.5× faster.
 
-<img src="assets/bench_small.svg" width="100%" alt="Small file benchmarks (JSON/YAML/CSV)"/>
-<img src="assets/bench_medium.svg" width="100%" alt="Medium file benchmarks (JSON/YAML/CSV)"/>
-<img src="assets/bench_large.svg" width="100%" alt="Large file benchmarks (JSON/YAML/CSV)"/>
+<table width="100%">
+<tr>
+<td width="33%"><img src="https://raw.githubusercontent.com/saleyn/glazer/benchmark-charts/bench_small.svg" width="100%" alt="Small file benchmarks (JSON/YAML/CSV)"/></td>
+<td width="33%"><img src="https://raw.githubusercontent.com/saleyn/glazer/benchmark-charts/bench_medium.svg" width="100%" alt="Medium file benchmarks (JSON/YAML/CSV)"/></td>
+<td width="33%"><img src="https://raw.githubusercontent.com/saleyn/glazer/benchmark-charts/bench_large.svg" width="100%" alt="Large file benchmarks (JSON/YAML/CSV)"/></td>
+</tr>
+</table>
 
 Each chart compares glazer against other libraries for JSON/YAML/CSV
 decode and encode on a representative small/medium/large file. Charts are
@@ -276,8 +280,41 @@ iex> Glazer.CSV.decode!("name,age\nAlice,30\n", [:headers, {:return, :map}])
 Compile and validate JSON and YAML documents against JSON Schema 2020-12, with
 a schema registry. The full guide is in [Validation Guide](guides/json-validation.md).
 
+**Performance against other Elixir JSON Schema libraries** (times in µs; see
+[Benchmarking schema validation](guides/json-validation.md#benchmarking-schema-validation))
+
+<!-- bench-sv:start -->
+<table width="100%">
+<tr>
+<td width="50%"><img src="https://raw.githubusercontent.com/saleyn/glazer/benchmark-charts/bench-sv-twitter.svg" alt="twitter (616.7K) validate, µs" width="100%"></td>
+<td width="50%"><img src="https://raw.githubusercontent.com/saleyn/glazer/benchmark-charts/bench-sv-openrtb.svg" alt="openrtb (1.2K) validate, µs" width="100%"></td>
+</tr>
+<tr>
+<td width="50%"><img src="https://raw.githubusercontent.com/saleyn/glazer/benchmark-charts/bench-sv-small.svg" alt="small (0.1K) validate, µs" width="100%"></td>
+<td width="50%"></td>
+</tr>
+</table>
+
+<details>
+<summary>Table</summary>
+
+```
+(numbers in µs)
+Schema               twitter (616.7K)         openrtb (1.2K)           small (0.1K)     
+Validation Lib      compile   validate      compile   validate      compile   validate  
+----------------------------------------------------------------------------------------
+glazer                169.5     2214.1        162.0       28.0         13.9        2.7  
+ex_json_schema       2734.3    16017.6       3038.8      126.5       2268.6       17.9  
+json_xema           34964.9     4834.8      10638.3       34.2        961.3        5.6  
+jsv                   253.1     3565.1        346.0       40.4         46.4        4.4  
+exonerate          288504.7     4385.9     310980.8       47.2      42767.6        6.4
+```
+
+</details>
+<!-- bench-sv:end -->
 
 **Quick Start**
+
 <details open>
 <summary>Erlang</summary>
 

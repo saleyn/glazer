@@ -8,8 +8,9 @@
 
 #include <erl_nif.h>
 
+#include "glazer_nif_types.hpp"
 #include "glazer_nif_api.hpp"
-#include "glazer_atoms.hpp"
+#include "glazer_atoms_nif.hpp"
 #include "glazer_bigint.hpp"
 #include "glazer_csv.hpp"
 
@@ -65,7 +66,7 @@ ERL_NIF_TERM nif_csv_try_decode(ErlNifEnv* env, int argc, const ERL_NIF_TERM arg
     return enif_make_badarg(env);
   }
   return enif_schedule_nif(env, "glazer_csv_decode", ERL_NIF_DIRTY_JOB_CPU_BOUND,
-                           nif_csv_try_decode_dirty, 2, sched_argv);
+                           nif_guard<nif_csv_try_decode_dirty>, 2, sched_argv);
 }
 
 //-----------------------------------------------------------------------------
@@ -89,7 +90,7 @@ static ERL_NIF_TERM do_csv_encode(ErlNifEnv* env, int argc, const ERL_NIF_TERM a
     if (!enc.encode(argv[0])) [[unlikely]] {
       if (enc.budget_exceeded())
         return enif_schedule_nif(env, "glazer_csv_encode", ERL_NIF_DIRTY_JOB_CPU_BOUND,
-                                 nif_csv_encode_dirty, argc, argv);
+                                 nif_guard<nif_csv_encode_dirty>, argc, argv);
       return enif_raise_exception(env,
         enif_make_tuple2(env, AM_ENCODE_ERROR,
           enif_make_tuple2(env, make_binary(env, std::string_view(enc.err())), enc.err_term())));
@@ -100,7 +101,7 @@ static ERL_NIF_TERM do_csv_encode(ErlNifEnv* env, int argc, const ERL_NIF_TERM a
   } catch (const OutOfMemory& e) {
     return enif_raise_exception(env,
       enif_make_tuple2(env, AM_ENCODE_ERROR,
-        enif_make_tuple2(env, make_binary(env, std::string_view("out of memory")), am_null)));
+        enif_make_tuple2(env, make_binary(env, std::string_view("out of memory")), make_binary(env, where(e.loc())))));
   }
 }
 

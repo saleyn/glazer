@@ -745,7 +745,11 @@ stream_eof(#stream_decoder{buffer = Buf} = D) ->
         {skip, _D1} -> {ok, []};
         {Row,  _D1} -> {ok, [Row]}
       catch
-        error:Reason -> {error, Reason}
+        error:Reason:Stack ->
+          case glazer:is_internal_fault(Reason) of
+            true  -> erlang:raise(error, Reason, Stack);
+            false -> {error, Reason}
+          end
       end
   end.
 

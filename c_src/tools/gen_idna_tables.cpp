@@ -1,9 +1,9 @@
-// Generates c_src/glazer_idna_tables.hpp: IDNA2008 (RFC 5892, RFC 5893) lookup
+// Generates c_src/core/glazer_idna_tables.hpp: IDNA2008 (RFC 5892, RFC 5893) lookup
 // tables, the UTS #46 mapping table, and the NFC tables (UAX #15), from ICU's
 // Unicode data. Development-time tool; not part of the NIF.
 //
 //   g++ -std=c++17 -O2 c_src/tools/gen_idna_tables.cpp -o gen_idna $(pkg-config --cflags --libs icu-uc)
-//   ./gen_idna > c_src/glazer_idna_tables.hpp
+//   ./gen_idna > c_src/core/glazer_idna_tables.hpp
 //
 // Why C++ and ICU, rather than Python or Erlang:
 //   - ICU is the only source here for the UTS #46 mapping (per code point, via

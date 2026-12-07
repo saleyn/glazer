@@ -1,7 +1,7 @@
 # Vendored headers
 
 Third-party C++ headers used by the NIF. Each one is header-only and is
-included by path from `c_src/` (`vendors/<name>.hpp`).
+included by path from `c_src/core/` (`vendors/<name>.hpp`).
 
 | Header | Version | Used by | License |
 |---|---|---|---|

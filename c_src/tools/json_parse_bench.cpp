@@ -8,7 +8,7 @@
 //
 // Build and run (development tool; not part of the NIF):
 //
-//   clang++ -std=c++2b -O3 -march=native -DNDEBUG -Ic_src -I$ERTS_INCLUDE \
+//   clang++ -std=c++2b -O3 -march=native -DNDEBUG -Ic_src/core -I$ERTS_INCLUDE \
 //     c_src/tools/json_parse_bench.cpp c_src/glazer_atoms.cpp -o json_parse_bench
 //   ./json_parse_bench test/data/twitter.json test/data/openrtb.json
 //

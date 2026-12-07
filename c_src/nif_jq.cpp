@@ -8,8 +8,9 @@
 
 #include <erl_nif.h>
 
+#include "glazer_nif_types.hpp"
 #include "glazer_nif_api.hpp"
-#include "glazer_atoms.hpp"
+#include "glazer_atoms_nif.hpp"
 #include "glazer_json.hpp"
 #include "glazer_jq.hpp"
 
@@ -47,7 +48,7 @@ ERL_NIF_TERM nif_json_query(ErlNifEnv* env, int argc, const ERL_NIF_TERM argv[])
   sched_argv[1] = argv[1];
   sched_argv[2] = argc > 2 ? argv[2] : enif_make_list(env, 0);
   return enif_schedule_nif(env, "glazer_json_query", ERL_NIF_DIRTY_JOB_CPU_BOUND,
-                           nif_json_query_dirty, 3, sched_argv);
+                           nif_guard<nif_json_query_dirty>, 3, sched_argv);
 }
 
 //-----------------------------------------------------------------------------

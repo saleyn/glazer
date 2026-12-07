@@ -164,13 +164,11 @@ json_encode_exception_check() ->
       %% OOM exception was caught and converted properly
       ?debugFmt("Got OOM message: ~p\n", [Result]),
       true;
-    {caught_error, {encode_error, OtherReason}} ->
-      %% Other encode error (not OOM) - still properly handled
-      ?debugFmt("Encode error caught: ~p", [OtherReason]),
+    {caught_error, enomem} ->
+      %% bad_alloc inside the NIF guard, reported as a bare enomem
       true;
-    {caught_error, OtherError} ->
-      %% Any exception was caught - good, not a crash
-      ?debugFmt("Exception caught: ~p", [OtherError]),
+    {caught_error, {enomem, _Where}} ->
+      %% OutOfMemory from the C++ side, carrying its throw site
       true;
     Other ->
       erlang:error({unexpected_result, Other})
@@ -261,8 +259,8 @@ yaml_encode_exception_check() ->
   case Result of
     {ok, _} -> true;
     {caught_error, {encode_error, {<<"out of memory">>, _}}} -> true;
-    {caught_error, {encode_error, _}} -> true;
-    {caught_error, _} -> true;
+    {caught_error, enomem} -> true;
+    {caught_error, {enomem, _Where}} -> true;
     Other -> ct:fail({unexpected_result, Other})
   end.
 
@@ -377,8 +375,8 @@ csv_encode_exception_check() ->
   case Result of
     {ok, _} -> true;
     {caught_error, {encode_error, {<<"out of memory">>, _}}} -> true;
-    {caught_error, {encode_error, _}} -> true;
-    {caught_error, _} -> true;
+    {caught_error, enomem} -> true;
+    {caught_error, {enomem, _Where}} -> true;
     Other -> ct:fail({unexpected_result, Other})
   end.
 

@@ -8,7 +8,7 @@
 // real JSONEncoder from glazer_json.hpp.
 //
 // Build and run (development tool; not part of the NIF):
-//   g++ -std=c++2b -O3 -march=native -DNDEBUG -fPIC -Ic_src -I$ERTS_INCLUDE \
+//   g++ -std=c++2b -O3 -march=native -DNDEBUG -fPIC -Ic_src/core -I$ERTS_INCLUDE \
 //       c_src/tools/json_encode_bench.cpp c_src/glazer_atoms.cpp -o json_encode_bench
 //   PARSE_ITERS=N ./json_encode_bench FILE...   (fixed count, for callgrind)
 //   ./json_encode_bench FILE...                 (timed, min of rounds)

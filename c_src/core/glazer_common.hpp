@@ -7,6 +7,7 @@
 
 #include "glazer_utf8.hpp"
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cstdint>
@@ -14,9 +15,11 @@
 #include <cstring>
 #include <memory>
 #include <optional>
+#include <source_location>
 #include <string>
 #include <string_view>
-#include <erl_nif.h>
+
+#include "glazer_backend.hpp"
 #if defined(__SSE2__)
 #  include <immintrin.h>
 #endif
@@ -26,96 +29,6 @@
 
 namespace glz {
 
-//-----------------------------------------------------------------------------
-// Inline term-type dispatch via BEAM tag bits (avoids indirect NIF API call).
-// Falls back to enif_term_type for types not in the fast path.
-//
-// OTP term tagging (64-bit, stable since OTP 26):
-//   Primary tag (bits 0–1): 0b01=list, 0b10=boxed, 0b11=immediate
-//   Immediate1 (bits 0–3): 0xF=small_int, 0xB=immed2, 0x3=pid, 0x7=port
-//   Immediate2 (bits 0–5): 0x0B=atom, 0x3B=nil (empty list)
-//   Boxed header (low 6 bits of *ptr): 0x20/0x24=bitstring, 0x2C=map,
-//     0x00=tuple, 0x08/0x0C=bigint, 0x18=float
-//
-// Boxed pointer extraction uses (x & ~7) rather than (x - 2) to strip both
-// the primary tag (bit 1) and the literal tag (bit 2). The literal tag is
-// active on platforms without ERTS_HAVE_OS_PHYSICAL_MEMORY_RESERVATION
-// (notably Windows), where constant terms carry bit 2 set.
-//-----------------------------------------------------------------------------
-inline ErlNifTermType fast_term_type(ErlNifEnv* env, ERL_NIF_TERM term)
-{
-#ifdef GLAZER_SHIM_TERMS
-  // The erl_nif shim's terms are cell indices, not BEAM tagged words. Ask the shim.
-  return enif_term_type(env, term);
-#else
-  auto x = static_cast<uintptr_t>(term);
-  switch (x & 0x3) {
-    case 0x1:
-      return ERL_NIF_TERM_TYPE_LIST;
-    case 0x3:
-      switch (x & 0xF) {
-        case 0xF: return ERL_NIF_TERM_TYPE_INTEGER;
-        default:
-          switch (x & 0x3F) {
-            case 0x0B: return ERL_NIF_TERM_TYPE_ATOM;
-            case 0x3B: return ERL_NIF_TERM_TYPE_LIST;
-          }
-      }
-      break;
-    case 0x2: {
-      auto* ptr = reinterpret_cast<const uintptr_t*>(x & ~static_cast<uintptr_t>(0x7));
-      switch (*ptr & 0x3F) {
-        case 0x20: case 0x24: return ERL_NIF_TERM_TYPE_BITSTRING;
-        case 0x2C:            return ERL_NIF_TERM_TYPE_MAP;
-        case 0x00:            return ERL_NIF_TERM_TYPE_TUPLE;
-        case 0x08: case 0x0C: return ERL_NIF_TERM_TYPE_INTEGER;
-        case 0x18:            return ERL_NIF_TERM_TYPE_FLOAT;
-      }
-      break;
-    }
-  }
-  return enif_term_type(env, term);
-#endif
-}
-
-// Called from nif_load to verify fast_term_type tag-bit assumptions match
-// the running OTP version. All terms allocated here live on the nif_load
-// env and are garbage-collected when BEAM disposes of it after load returns.
-inline bool verify_fast_term_type(ErlNifEnv* env)
-{
-  ERL_NIF_TERM atom   = enif_make_atom(env, "test");
-  ERL_NIF_TERM small  = enif_make_int(env, 42);
-  ERL_NIF_TERM nil    = enif_make_list(env, 0);
-  ERL_NIF_TERM list   = enif_make_list(env, 1, small);
-  ERL_NIF_TERM map    = enif_make_new_map(env);
-  ERL_NIF_TERM flt    = enif_make_double(env, 3.14);
-  ERL_NIF_TERM tup    = enif_make_tuple(env, 1, small);
-  ERL_NIF_TERM bin;     enif_make_new_binary(env, 1, &bin);
-
-  // Also test a non-empty map — literals from BEAM code may carry the
-  // TAG_LITERAL_PTR bit (0x4) on platforms without
-  // ERTS_HAVE_OS_PHYSICAL_MEMORY_RESERVATION (e.g. Windows).
-  ERL_NIF_TERM map1;
-  enif_make_map_put(env, map, atom, small, &map1);
-
-  struct { ERL_NIF_TERM term; const char* name; } checks[] = {
-    {atom,  "atom"},  {small, "small"}, {nil,  "nil"},  {list, "list"},
-    {map,   "map"},   {map1,  "map1"},  {flt,  "float"},{tup,  "tuple"},
-    {bin,   "binary"},
-  };
-  for (auto& c : checks) {
-    auto expected = enif_term_type(env, c.term);
-    auto got      = fast_term_type(env, c.term);
-    if (got != expected) {
-      fprintf(stderr, "glazer: fast_term_type mismatch for %s: "
-              "expected %d, got %d (term=0x%llx)\n",
-              c.name, (int)expected, (int)got,
-              (unsigned long long)c.term);
-      return false;
-    }
-  }
-  return true;
-}
 
 // Switch key for a name: its first 8 bytes packed into an integer. Names that
 // share their first 8 bytes share a key, so a case must still compare the full
@@ -159,67 +72,6 @@ inline T power(T a, size_t b) {
 }
 
 //-----------------------------------------------------------------------------
-// Dirty-scheduler threshold — inputs larger than this are offloaded to a
-// dirty CPU scheduler so they don't block normal scheduler threads.
-// Small inputs run inline on a normal scheduler; for those,
-// update_reduction_count() (see glazer_common.hpp) reports the work done to
-// the scheduler via enif_consume_timeslice so the BEAM updates the calling
-// process's reduction count instead of charging a flat 1 reduction for the
-// call. Dirty schedulers don't need this — they're not shared with regular
-// processes the same way.
-//-----------------------------------------------------------------------------
-
-static constexpr size_t DIRTY_THRESHOLD = 4096;
-
-// Nesting levels the size estimate walks. Deeper terms are reported as large,
-// so they go to a dirty scheduler and the encoder rejects them with an error.
-// Matches the encoder's nesting cap; keeps this recursion off the C stack limit.
-static constexpr unsigned ESTIMATE_MAX_DEPTH = 128;
-
-inline size_t estimate_json_term_size(ErlNifEnv* env, ERL_NIF_TERM term, unsigned depth = 0)
-{
-  if (depth >= ESTIMATE_MAX_DEPTH) [[unlikely]] return DIRTY_THRESHOLD + 1;
-
-  if (enif_is_binary(env, term)) {
-    ErlNifBinary bin;
-    if (enif_inspect_binary(env, term, &bin))
-      return bin.size * 2 + 8;
-  }
-
-  if (enif_is_list(env, term)) {
-    ERL_NIF_TERM list = term;
-    ERL_NIF_TERM head;
-    size_t count = 0;
-    size_t bytes = 0;
-    while (enif_get_list_cell(env, list, &head, &list)) {
-      ++count;
-      bytes += estimate_json_term_size(env, head, depth + 1);
-      if (count >= 256) return DIRTY_THRESHOLD + 1;
-    }
-    return bytes + count * 8;
-  }
-
-  if (enif_is_map(env, term)) {
-    size_t size = 0;
-    if (enif_get_map_size(env, term, &size))
-      return size * 32;
-  }
-
-  if (enif_is_tuple(env, term)) {
-    int arity = 0;
-    const ERL_NIF_TERM* elems = nullptr;
-    if (enif_get_tuple(env, term, &arity, &elems)) {
-      size_t bytes = 0;
-      for (int i = 0; i < arity; ++i)
-        bytes += estimate_json_term_size(env, elems[i], depth + 1);
-      return bytes + size_t(arity) * 12;
-    }
-  }
-
-  return 0;
-}
-
-//-----------------------------------------------------------------------------
 // Reduction-count bookkeeping for NIFs that run on a normal (non-dirty)
 // scheduler. Without this, the BEAM charges a NIF call a flat 1 reduction
 // regardless of how much CPU it actually used, which can let
@@ -227,32 +79,6 @@ inline size_t estimate_json_term_size(ErlNifEnv* env, ERL_NIF_TERM term, unsigne
 // scheduler. enif_consume_timeslice(env, percent) tells the scheduler what
 // percentage of a timeslice (1-100) was consumed so its reduction
 // accounting reflects the real work done before returning to Erlang.
-//-----------------------------------------------------------------------------
-
-static constexpr size_t BYTES_PER_REDUCTION       = 20;
-static constexpr size_t REDUCTION_COUNT           = 4000;
-static constexpr size_t REDUCTION_CHECK_THRESHOLD = 512;
-
-// Report the percentage of a timeslice consumed while processing `bytes`
-// bytes, so the scheduler updates the process's reduction count instead of
-// charging a flat 1 reduction for the NIF call. The return value of
-// enif_consume_timeslice (1 if the process should yield/be preempted, 0
-// otherwise) is normally used to drive cooperative scheduling for NIFs that
-// process work in chunks across multiple calls. Here it is intentionally
-// ignored: work that's long enough to need preemption is offloaded to a
-// dirty scheduler instead, so this function is only reached for inline
-// (small, sub-DIRTY_THRESHOLD) calls, where it serves purely to keep the
-// reduction count accurate. Tiny payloads are skipped entirely.
-inline void update_reduction_count([[maybe_unused]] ErlNifEnv* env, [[maybe_unused]] size_t bytes) {
-#if ERL_NIF_MAJOR_VERSION > 2 || (ERL_NIF_MAJOR_VERSION == 2 && ERL_NIF_MINOR_VERSION >= 4)
-  if (bytes < REDUCTION_CHECK_THRESHOLD) return;
-  size_t reds = bytes / BYTES_PER_REDUCTION;
-  int percent = static_cast<int>(reds * 100 / REDUCTION_COUNT);
-  if (percent < 1)   percent = 1;
-  if (percent > 100) percent = 100;
-  (void)enif_consume_timeslice(env, percent);
-#endif
-}
 
 //-----------------------------------------------------------------------------
 // Small inline-capacity buffer for term arrays built while parsing
@@ -260,79 +86,61 @@ inline void update_reduction_count([[maybe_unused]] ErlNifEnv* env, [[maybe_unus
 // containers have only a handful of elements).
 //-----------------------------------------------------------------------------
 
-template <size_t N>
+template <size_t N, class B>
 struct SmallTermVec {
-  ERL_NIF_TERM  m_inline[N];
-  ERL_NIF_TERM* m_data = m_inline;
+  using Term = typename B::Term;
+  Term  m_inline[N];
+  Term* m_data = m_inline;
   size_t        m_len  = 0;
   size_t        m_cap  = N;
 
   ~SmallTermVec() { if (m_data != m_inline) delete[] m_data; }
 
-  void push_back(ERL_NIF_TERM v) {
+  void push_back(Term v) {
     if (m_len == m_cap) [[unlikely]] {
       size_t nc = m_cap * 2;
-      ERL_NIF_TERM* nb = new ERL_NIF_TERM[nc];
-      memcpy(nb, m_data, m_len * sizeof(ERL_NIF_TERM));
+      Term* nb = new Term[nc];
+      std::move(m_data, m_data + m_len, nb);
       if (m_data != m_inline) delete[] m_data;
       m_data = nb; m_cap = nc;
     }
-    m_data[m_len++] = v;
+    m_data[m_len++] = std::move(v);
   }
 
-  ERL_NIF_TERM operator[](size_t i) const { return m_data[i]; }
+  Term operator[](size_t i) const { return m_data[i]; }
 
-  const ERL_NIF_TERM* begin()       const { return m_data; }
-  const ERL_NIF_TERM* end()         const { return m_data + m_len; }
+  const Term* begin()       const { return m_data; }
+  const Term* end()         const { return m_data + m_len; }
 
-  ERL_NIF_TERM*       begin()             { return m_data; }
-  ERL_NIF_TERM*       end()               { return m_data + m_len; }
+  Term*       begin()             { return m_data; }
+  Term*       end()               { return m_data + m_len; }
 
-  ERL_NIF_TERM*       data()        const { return m_data; }
+  Term*       data()        const { return m_data; }
   size_t              size()        const { return m_len;  }
   bool                empty()       const { return m_len == 0; }
   void                set_size(size_t n)  { m_len = n; }
 
-  ERL_NIF_TERM  to_erl_list(ErlNifEnv* env) const {
-    return enif_make_list_from_array(env, m_data, unsigned(m_len));
+  Term  to_erl_list(typename B::Env* env) const {
+    return B::make_list_from_array(env, m_data, m_len);
   }
 
-  ERL_NIF_TERM  to_erl_tuple(ErlNifEnv* env) const {
-    return enif_make_tuple_from_array(env, m_data, unsigned(m_len));
+  Term  to_erl_tuple(typename B::Env* env) const {
+    return B::make_tuple_from_array(env, m_data, m_len);
   }
 
   // `this` holds values, `keys` holds the parallel array of keys.
-  // Returns 0 on error (i.e. duplicate keys) or ERL_NIF_TERM on success.
-  template <bool Dedupe = false, typename T = SmallTermVec<16>>
-  ERL_NIF_TERM to_erl_map(ErlNifEnv* env, const T& keys) const {
+  // Returns the map. When keys repeat, the last value for a key wins. The map
+  // is built once from the arrays, and only a map with repeated keys is rebuilt
+  // with make_map_last_wins.
+  template <typename T = SmallTermVec<16, B>>
+  Term to_erl_map(typename B::Env* env, const T& keys) const {
     auto n = std::min(keys.size(), m_len);
-    ERL_NIF_TERM map = 0;
+    Term map = B::none();
 
-    if (!enif_make_map_from_arrays(env, keys.data(), m_data, unsigned(n), &map)) [[unlikely]] {
-      // ERTS rejects maps with duplicate keys. Fall back to the intended
-      // JSON semantics: last occurrence wins. This is also used for the
-      // object_as_tuple dedupe mode, so Dedupe controls the same behavior.
-      map = enif_make_new_map(env);
-      for (size_t i = 0; i < n; ++i) {
-        ERL_NIF_TERM next;
-        enif_make_map_put(env, map, keys.data()[i], m_data[i], &next);
-        map = next;
-      }
-    }
-
-    if (Dedupe && map) {
-      // Explicit dedupe mode keeps the last value as well, but the fast-path
-      // map constructor already returns a valid map when it succeeds, so we
-      // only need a second pass when duplicate removal is required for an
-      // already-constructed map that still contains repeated keys.
-      ERL_NIF_TERM deduped = enif_make_new_map(env);
-      for (size_t i = 0; i < n; ++i) {
-        ERL_NIF_TERM next;
-        enif_make_map_put(env, deduped, keys.data()[i], m_data[i], &next);
-        deduped = next;
-      }
-      return deduped;
-    }
+    // ERTS rejects maps with duplicate keys. Fall back to the intended JSON
+    // semantics: last occurrence wins.
+    if (!B::make_map_from_arrays(env, keys.data(), m_data, n, &map)) [[unlikely]]
+      map = B::make_map_last_wins(env, keys.data(), m_data, n);
 
     return map;
   }
@@ -428,12 +236,25 @@ inline int hex_digit_value(unsigned char c)
 // locally-built buffer without needing to track which case applies.
 //-----------------------------------------------------------------------------
 
-inline ERL_NIF_TERM make_span_term(ErlNifEnv* env, ERL_NIF_TERM input_bin, const char* beg,
-                                    const char* end, std::string_view sv, bool copy_strings)
+// Copies `sv` into a new binary term.
+template <class B>
+inline typename B::Term make_binary_term(typename B::Env* env, std::string_view sv)
+{
+  typename B::Term term;
+  unsigned char* p = B::make_new_binary(env, sv.size(), &term);
+  memcpy(p, sv.data(), sv.size());
+  return term;
+}
+
+template <class B>
+inline typename B::Term make_span_term(typename B::Env* env,
+                                       typename B::Term input_bin, const char* beg,
+                                       const char* end, std::string_view sv, bool copy_strings)
 {
   if (!copy_strings && sv.data() >= beg && sv.data() + sv.size() <= end)
-    return enif_make_sub_binary(env, input_bin, static_cast<size_t>(sv.data() - beg), sv.size());
-  auto [term, p] = make_binary(env, sv.size());
+    return B::make_sub_binary(env, input_bin, static_cast<size_t>(sv.data() - beg), sv.size());
+  typename B::Term term;
+  unsigned char* p = B::make_new_binary(env, sv.size(), &term);
   memcpy(p, sv.data(), sv.size());
   return term;
 }
@@ -441,8 +262,33 @@ inline ERL_NIF_TERM make_span_term(ErlNifEnv* env, ERL_NIF_TERM input_bin, const
 //-----------------------------------------------------------------------------
 // Custom exception for allocation failures — zero overhead when not thrown
 //-----------------------------------------------------------------------------
+// Where an exception was thrown, as "file.hpp:line" (directory removed). The
+// location is taken at the throw site, so the file and line are those of the
+// `throw` statement.
+inline std::string where(std::source_location loc)
+{
+  char buf[256];
+  std::string_view file = loc.file_name();
+  if (auto slash = file.rfind('/'); slash != std::string_view::npos)
+    file.remove_prefix(slash + 1);
+  auto len = std::min(file.size(), sizeof(buf) - 20);
+  std::memcpy(buf, file.data(), len);
+  buf[len++] = ':';
+  auto p = buf + len;
+  auto q = glz::fmt::to_text_from_integer(p, loc.line());
+  len   += static_cast<size_t>(q - p);
+  return std::string(buf, len);
+}
+
 struct OutOfMemory : public std::exception {
-  const char* what() const noexcept override { return "out of memory"; }
+  // The default argument is evaluated where `throw OutOfMemory()` runs, so
+  // loc is the throw site.
+  explicit OutOfMemory(const std::source_location& l = std::source_location::current()) noexcept
+    : m_loc(l) {}
+  const char*                 what() const noexcept override { return "out of memory"; }
+  const std::source_location& loc()  const noexcept          { return m_loc; }
+private:
+  std::source_location m_loc;
 };
 
 //-----------------------------------------------------------------------------
@@ -461,8 +307,24 @@ struct OutBuf {
   size_t m_len;
   size_t m_cap;
 
+  // Host-owned storage, set by attach(). When m_host_resize is set, every
+  // resize goes through it and the host owns the memory, so it is not freed here.
+  void*  m_host_ctx    = nullptr;
+  char* (*m_host_resize)(void*, size_t) = nullptr;
+
   OutBuf() : m_data(m_inline), m_len(0), m_cap(INLINE) {}
-  ~OutBuf() { if (m_data != m_inline) free(m_data); }
+  ~OutBuf() { if (!m_host_resize && m_data != m_inline) free(m_data); }
+
+  // Writes into host memory of `cap` bytes, such as an ErlNifBinary. `resize`
+  // returns the new data pointer for a capacity, or nullptr on failure.
+  void attach(char* data, size_t cap, void* ctx,
+              char* (*resize)(void*, size_t)) noexcept {
+    m_data = data;
+    m_cap = cap;
+    m_len = 0;
+    m_host_ctx = ctx;
+    m_host_resize = resize;
+  }
 
   void clear() noexcept { m_len = 0; }
 
@@ -471,17 +333,7 @@ struct OutBuf {
     size_t nc = m_cap;
     if (nc < 256) nc = 256;
     while (nc < need) nc *= 2;
-    if (m_data == m_inline) [[unlikely]] {
-      auto nb = static_cast<char*>(malloc(nc));
-      if (!nb) [[unlikely]] throw OutOfMemory();
-      memcpy(nb, m_data, m_len);
-      m_data = nb;
-    } else {
-      auto resized = static_cast<char*>(realloc(m_data, nc));
-      if (!resized) [[unlikely]] throw OutOfMemory();
-      m_data = resized;
-    }
-    m_cap = nc;
+    resize_to(nc);
   }
 
   void ensure(size_t need) {
@@ -493,6 +345,18 @@ struct OutBuf {
   [[gnu::noinline]] void grow(size_t total) {
     size_t nc = m_cap * 2;
     while (nc < total) nc *= 2;
+    resize_to(nc);
+  }
+
+  // Moves the first m_len bytes into a block of `nc` bytes.
+  void resize_to(size_t nc) {
+    if (m_host_resize) [[unlikely]] {
+      char* p = m_host_resize(m_host_ctx, nc);
+      if (!p) [[unlikely]] throw OutOfMemory();
+      m_data = p;
+      m_cap = nc;
+      return;
+    }
     if (m_data == m_inline) [[unlikely]] {
       auto nb = static_cast<char*>(malloc(nc));
       if (!nb) [[unlikely]] throw OutOfMemory();
@@ -547,7 +411,9 @@ struct OutBuf {
 // from paying scan overhead for no benefit.
 //-----------------------------------------------------------------------------
 
+template <class B>
 struct KeyCache {
+  using Term = typename B::Term;
   // Open-addressed, power-of-two-sized table with linear probing. 512 slots keep
   // the load low for documents with a few hundred distinct keys (twitter2 has 73
   // distinct keys, which collide often in 128 slots and mispredict on every probe).
@@ -563,7 +429,16 @@ struct KeyCache {
   // seeded from a process-wide monotonic counter, so leftover garbage from
   // prior stack frames can never coincide with it (it is always strictly
   // less than every epoch handed out so far).
-  struct Entry { uint64_t pre; uint64_t tail; const char* s; size_t len; uint32_t hash; uint32_t epoch; ERL_NIF_TERM term; };
+  struct Entry {
+    uint64_t    pre;
+    uint64_t    tail;
+    const char* s;
+    size_t      len;
+    uint32_t    hash;
+    uint32_t    epoch;
+    Term        term;
+  };
+
   Entry    m_entries[CAP]; // intentionally left uninitialized — see m_epoch
   size_t   m_count = 0;
   uint32_t m_epoch;
@@ -581,7 +456,7 @@ struct KeyCache {
   // 16 bytes these two words cover every byte, so equal words mean equal keys.
   static inline void key_words(const char* s, size_t len, uint64_t& pre, uint64_t& tail) {
     if (len >= 8) {
-      memcpy(&pre, s, 8);
+      memcpy(&pre,  s,  8);
       memcpy(&tail, s + len - 8, 8);
     } else if (len >= 4) {
       // Two overlapping 4-byte loads cover every byte of a 4..7 byte key.
@@ -614,25 +489,25 @@ struct KeyCache {
 
   // Returns 0 if not cached. Keys of up to 16 bytes are matched by their word
   // pair alone; longer keys are confirmed with memcmp.
-  inline ERL_NIF_TERM lookup(const char* s, size_t len, uint32_t hash) const {
+  inline Term lookup(const char* s, size_t len, uint32_t hash) const {
     uint64_t pre, tail;
     key_words(s, len, pre, tail);
     return lookup_with_words(s, len, hash, pre, tail);
   }
 
-  inline ERL_NIF_TERM lookup_with_words(const char* s, size_t len, uint32_t hash,
+  inline Term lookup_with_words(const char* s, size_t len, uint32_t hash,
                                         uint64_t pre, uint64_t tail) const {
     for (size_t i = hash & MASK, probes = 0; probes < CAP; ++probes, i = (i + 1) & MASK) {
       const Entry& e = m_entries[i];
-      if (e.epoch != m_epoch) [[unlikely]] return 0;
+      if (e.epoch != m_epoch) [[unlikely]] return B::none();
       if (e.hash == hash && e.len == len && e.pre == pre && e.tail == tail &&
           (len <= 16 || memcmp(e.s, s, len) == 0)) [[likely]]
         return e.term;
     }
-    return 0;
+    return B::none();
   }
 
-  void insert(const char* s, size_t len, uint32_t hash, ERL_NIF_TERM term) {
+  void insert(const char* s, size_t len, uint32_t hash, Term term) {
     if (m_count >= CAP) return;
     uint64_t pre, tail;
     key_words(s, len, pre, tail);
@@ -640,7 +515,7 @@ struct KeyCache {
   }
 
   void insert_with_words(const char* s, size_t len, uint32_t hash,
-                          uint64_t pre, uint64_t tail, ERL_NIF_TERM term) {
+                          uint64_t pre, uint64_t tail, Term term) {
     if (m_count >= CAP) return;
     for (size_t i = hash & MASK, probes = 0; probes < CAP; ++probes, i = (i + 1) & MASK) {
       if (m_entries[i].epoch != m_epoch) {
@@ -661,13 +536,14 @@ struct KeyCache {
 // across encode calls.
 //-----------------------------------------------------------------------------
 
+template <class B>
 struct AtomNameCache {
   static constexpr size_t CAP  = 512;
   static constexpr size_t MASK = CAP - 1;
   static constexpr size_t MAX_CACHED_LEN = 72; // "quoted_key": + NUL
 
   struct Entry {
-    ERL_NIF_TERM atom;      // raw term value (atoms are immediates)
+    uintptr_t    atom;      // B::term_word of the atom (0 = empty slot)
     uint16_t     len;       // length of cached escaped string
     char         buf[MAX_CACHED_LEN];
   };
@@ -678,8 +554,8 @@ struct AtomNameCache {
   static_assert((CAP & MASK) == 0, "CAP must be a power of two");
 
   // Returns the cached escaped key+colon string, or nullptr on miss.
-  const char* lookup(ERL_NIF_TERM atom, size_t& len) const {
-    size_t idx = (static_cast<size_t>(atom) >> 6) & MASK;
+  const char* lookup(uintptr_t atom, size_t& len) const {
+    size_t idx = (atom >> 6) & MASK;
     for (size_t probes = 0; probes < 8; ++probes) {
       const Entry& e = m_entries[idx];
       if (e.atom == atom) { len = e.len; return e.buf; }
@@ -690,9 +566,9 @@ struct AtomNameCache {
   }
 
   // Insert a cached escaped key+colon.  `data` must include quotes and colon.
-  void insert(ERL_NIF_TERM atom, const char* data, size_t len) {
+  void insert(uintptr_t atom, const char* data, size_t len) {
     if (m_count >= CAP / 2 || len >= MAX_CACHED_LEN) return;
-    size_t idx = (static_cast<size_t>(atom) >> 6) & MASK;
+    size_t idx = (atom >> 6) & MASK;
     for (size_t probes = 0; probes < 8; ++probes) {
       Entry& e = m_entries[idx];
       if (e.atom == 0) {
@@ -708,85 +584,18 @@ struct AtomNameCache {
   }
 };
 
-//-----------------------------------------------------------------------------
-// RAII wrapper for ErlNifMapIterator — automatically calls
-// enif_map_iterator_destroy on scope exit.
-//
-// Only constructible via the static factory:
-//   auto iter = MapIterator::create(env, map);   // std::optional<MapIterator>
-//   if (!iter) return false;
-//   while (iter->get_pair(&k, &v)) { ...; iter->next(); }
-//-----------------------------------------------------------------------------
-
-struct MapIterator {
-  MapIterator(const MapIterator&)            = delete;
-  MapIterator& operator=(const MapIterator&) = delete;
-
-  MapIterator(MapIterator&& o) noexcept
-    : m_env(o.m_env), m_iter(o.m_iter), m_live(o.m_live)
-  {
-    o.m_live = false;
-  }
-
-  MapIterator& operator=(MapIterator&& o) noexcept
-  {
-    if (this != &o) {
-      destroy();
-      m_env    = o.m_env;
-      m_iter   = o.m_iter;
-      m_live   = o.m_live;
-      o.m_live = false;
-    }
-    return *this;
-  }
-
-  ~MapIterator() { destroy(); }
-
-  static std::optional<MapIterator> create(
-    ErlNifEnv* env, ERL_NIF_TERM map,
-    ErlNifMapIteratorEntry entry = ERL_NIF_MAP_ITERATOR_FIRST)
-  {
-    MapIterator it;
-    if (!enif_map_iterator_create(env, map, &it.m_iter, entry))
-      return std::nullopt;
-    it.m_env  = env;
-    it.m_live = true;
-    return it;
-  }
-
-  bool get_pair(ERL_NIF_TERM* key, ERL_NIF_TERM* val)
-  {
-    return enif_map_iterator_get_pair(m_env, &m_iter, key, val);
-  }
-
-  void next() { enif_map_iterator_next(m_env, &m_iter); }
-
-private:
-  ErlNifEnv*        m_env;
-  ErlNifMapIterator m_iter;
-  bool              m_live{false};
-
-  MapIterator() = default;
-
-  void destroy()
-  {
-    if (m_live) {
-      enif_map_iterator_destroy(m_env, &m_iter);
-      m_live = false;
-    }
-  }
-};
 
 //-----------------------------------------------------------------------------
 // Atom / UTF-8 helpers shared by the JSON and YAML encoders
 //-----------------------------------------------------------------------------
 
-inline bool atom_to_sv(ErlNifEnv* env, ERL_NIF_TERM atom, char* buf, size_t bufsz, std::string_view& out)
+template <class B>
+inline bool atom_to_sv(typename B::Env* env, typename B::Term atom, char* buf, size_t bufsz, std::string_view& out)
 {
   unsigned len = 0;
-  if (!enif_get_atom_length(env, atom, &len, ERL_NIF_LATIN1)) return false;
+  if (!B::get_atom_length(env, atom, &len)) return false;
   if (len + 1 > bufsz) return false;
-  enif_get_atom(env, atom, buf, len + 1, ERL_NIF_LATIN1);
+  B::get_atom(env, atom, buf, len + 1);
   out = {buf, len};
   return true;
 }

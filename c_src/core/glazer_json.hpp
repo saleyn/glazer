@@ -9,6 +9,7 @@
 //-----------------------------------------------------------------------------
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cassert>
 #include <charconv>
@@ -19,7 +20,6 @@
 #include <string>
 #include <string_view>
 
-#include <erl_nif.h>
 #if defined(__AVX2__)
 #  include <immintrin.h>
 #elif defined(__SSE2__)
@@ -29,7 +29,6 @@
 #endif
 
 #include "vendors/glazer_atof.hpp"
-#include "glazer_atoms.hpp"
 #include "glazer_bigint.hpp"
 #include "glazer_common.hpp"
 #include "glazer_utf8_validate.hpp"
@@ -82,9 +81,12 @@ namespace glz {
 // Options
 //-----------------------------------------------------------------------------
 
-struct JSONDecodeOpts {
+template <class B>
+struct JSONDecodeOptsT {
+  using Term = typename B::Term;
+
   bool         object_as_tuple     = false;
-  ERL_NIF_TERM null_term           = 0;
+  Term         null_term           = B::none();
   bool         hdr_atom          = false;
   bool         hdr_existing_atom = false;
   bool         dedupe_keys         = false;
@@ -103,68 +105,15 @@ struct JSONDecodeOpts {
   bool         validate_utf8       = true;
 };
 
-struct JSONEncodeOpts {
+template <class B>
+struct JSONEncodeOptsT {
   bool         pretty            = false;
   bool         uescape           = false;
   bool         force_utf8        = false;
   bool         escape_fwd_slash  = false;
-  ERL_NIF_TERM null_term         = 0;
+  typename B::Term null_term     = B::none();
 };
 
-//-----------------------------------------------------------------------------
-// Option parsing
-//-----------------------------------------------------------------------------
-
-inline bool parse_decode_opts(ErlNifEnv* env, ERL_NIF_TERM list, JSONDecodeOpts& opts)
-{
-  ERL_NIF_TERM head, tail = list;
-  while (enif_get_list_cell(env, tail, &head, &tail)) {
-    if      (enif_is_identical(head, AM_OBJECT_AS_TUPLE))      opts.object_as_tuple = true;
-    else if (enif_is_identical(head, AM_USE_NIL))              opts.null_term       = AM_NIL;
-    else if (enif_is_identical(head, AM_DEDUPE_KEYS))          opts.dedupe_keys     = true;
-    else if (enif_is_identical(head, AM_COPY_STRINGS))         opts.copy_strings    = true;
-    else if (enif_is_identical(head, AM_RETURN_TRAILER))       opts.return_trailer  = true;
-    else if (enif_is_identical(head, AM_VALIDATE_UTF8))        opts.validate_utf8   = true;
-    else if (enif_is_identical(head, AM_SKIP_UTF8_VALIDATION)) opts.validate_utf8   = false;
-    else {
-      int arity; const ERL_NIF_TERM* tp;
-      if (enif_get_tuple(env, head, &arity, &tp) && arity == 2) {
-        const ERL_NIF_TERM opt = tp[0], val = tp[1];
-        if ((enif_is_identical(opt, AM_NULL_TERM) ||
-             enif_is_identical(opt, AM_NULL)) && enif_is_atom(env, val))
-          opts.null_term = val;
-        else if (enif_is_identical(opt, AM_KEYS) || enif_is_identical(opt, AM_ATOM)) {
-          if      (enif_is_identical(val, AM_ATOM))           opts.hdr_atom = true;
-          else if (enif_is_identical(val, AM_EXISTING_ATOM))  opts.hdr_existing_atom = true;
-          else if (enif_is_identical(val, AM_LABEL_BINARY)) { opts.hdr_atom = false; opts.hdr_existing_atom = false; }
-        }
-      }
-    }
-  }
-  return true;
-}
-
-inline bool parse_encode_opts(ErlNifEnv* env, ERL_NIF_TERM list, JSONEncodeOpts& opts)
-{
-  ERL_NIF_TERM head, tail = list;
-  while (enif_get_list_cell(env, tail, &head, &tail)) {
-    if      (enif_is_identical(head, AM_PRETTY))           opts.pretty           = true;
-    else if (enif_is_identical(head, AM_USE_NIL))          opts.null_term        = AM_NIL;
-    else if (enif_is_identical(head, AM_UESCAPE))          opts.uescape          = true;
-    else if (enif_is_identical(head, AM_FORCE_UTF8))       opts.force_utf8       = true;
-    else if (enif_is_identical(head, AM_ESCAPE_FWD_SLASH)) opts.escape_fwd_slash = true;
-    else {
-      int arity; const ERL_NIF_TERM* tp;
-      if (enif_get_tuple(env, head, &arity, &tp) && arity == 2) {
-        const ERL_NIF_TERM opt = tp[0], val = tp[1];
-        if ((enif_is_identical(opt, AM_NULL_TERM) ||
-             enif_is_identical(opt, AM_NULL)) && enif_is_atom(env, val))
-          opts.null_term = val;
-      }
-    }
-  }
-  return true;
-}
 
 //-----------------------------------------------------------------------------
 // JSON \X single-character escape lookup — shared by JSON's unescape().
@@ -198,7 +147,12 @@ inline size_t first_invalid_utf8(const char* s, size_t len)
   return glz::utf8::first_invalid(s, len);
 }
 
-struct JSONDecoder {
+template <class B>
+struct JSONDecoderT {
+  using Term  = typename B::Term;
+  using Env   = typename B::Env;
+  using Bytes = typename B::Bytes;
+
   // Below this input size, documents rarely repeat enough keys to amortize
   // the cache's lookup-scan cost — skip it entirely (helps small payloads
   // like RPC messages, where glazer otherwise loses ground to torque).
@@ -212,9 +166,9 @@ struct JSONDecoder {
   // each frame considerably compared to a normal build).
   static constexpr unsigned MAX_DEPTH = 128;
 
-  JSONDecoder(ErlNifEnv*   e,    const JSONDecodeOpts& o,
+  JSONDecoderT(Env*   e,    const JSONDecodeOptsT<B>& o,
               const char*  data, size_t size,
-              ERL_NIF_TERM input_bin)
+              Term input_bin)
   : m_env(e), m_opts(o)
   , m_beg(data), m_p(data)
   , m_end(data + size)
@@ -222,13 +176,13 @@ struct JSONDecoder {
   , m_use_key_cache(size >= KEY_CACHE_MIN_SIZE)
   {}
 
-  ~JSONDecoder() {
+  ~JSONDecoderT() {
     if (m_key_ords != m_key_ords_inline) delete[] m_key_ords;
   }
 
   // Always returns {ok, Term} | {error, Msg}.
   // Raising vs. non-raising behaviour is the Erlang caller's responsibility.
-  std::tuple<bool, ERL_NIF_TERM> decode(const char* data, size_t size)
+  std::tuple<bool, Term> decode(const char* data, size_t size)
   {
     // UTF-8 validation is done per-string instead of upfront to avoid
     // scanning the entire input twice.  Unescaped strings are validated in
@@ -236,35 +190,35 @@ struct JSONDecoder {
     // after unescape().
     m_p = data; m_end = data + size; m_beg = data;
     std::string scratch;
-    ERL_NIF_TERM result = parse_value(scratch);
+    Term result = parse_value(scratch);
     if (result) skip_ws();
     if (result && m_p == m_end) [[likely]]
       return std::make_tuple(true, result);
 
     if (result && m_opts.return_trailer) {
-      ERL_NIF_TERM rest = make_span_term(m_env, m_input_bin, m_beg, m_end,
+      Term rest = make_span_term<B>(m_env, m_input_bin, m_beg, m_end,
                                           std::string_view(m_p, m_end - m_p), false);
-      return std::make_tuple(true, enif_make_tuple3(m_env, AM_HAS_TRAILER, result, rest));
+      return std::make_tuple(true, B::make_tuple3(m_env, B::am_has_trailer(), result, rest));
     }
 
     std::string msg = m_err.empty()
       ? "JSON parse error at offset " + std::to_string(m_p - m_beg)
       : m_err + " at offset " + std::to_string(m_p - m_beg);
-    return std::make_tuple(false, make_binary(m_env, msg));
+    return std::make_tuple(false, make_binary_term<B>(m_env, msg));
   }
 
 private:
-  ErlNifEnv*            m_env;
-  const JSONDecodeOpts& m_opts;
+  Env*            m_env;
+  const JSONDecodeOptsT<B>& m_opts;
   const char*           m_beg;  // start of input (for error reporting)
   const char*           m_p;    // current position
   const char*           m_end;
-  ERL_NIF_TERM          m_input_bin; // original binary term — used for zero-copy sub_binary
-  KeyCache              m_key_cache;
+  Term          m_input_bin; // original binary term — used for zero-copy sub_binary
+  KeyCache<B>           m_key_cache;
   bool                  m_use_key_cache;
   // Shared per-call stacks for container members (see parse_object/parse_array).
-  SmallTermVec<64>      m_stk_keys;
-  SmallTermVec<64>      m_stk_vals;
+  SmallTermVec<64, B>      m_stk_keys;
+  SmallTermVec<64, B>      m_stk_vals;
 
   // Pre-computed sort metadata for presort_binary_keys (avoids enif_inspect_binary).
   struct KeyOrd { uint64_t prefix; const unsigned char* ptr; size_t len; };
@@ -301,7 +255,7 @@ private:
   // parse_object call, so every return path (including early `return 0`)
   // restores it.
   struct DepthGuard {
-    explicit DepthGuard(JSONDecoder* d) : d(d) { ++d->m_depth; }
+    explicit DepthGuard(JSONDecoderT* d) : d(d) { ++d->m_depth; }
     ~DepthGuard() { --d->m_depth; }
 
     bool check() const {
@@ -314,7 +268,7 @@ private:
       return true;
     }
   private:
-    JSONDecoder* d;
+    JSONDecoderT* d;
   };
 
   // ---- whitespace ----
@@ -495,7 +449,7 @@ private:
       if (c == '\\') return 2;
       ++m_p;
     }
-    return 0;
+    return B::none();
   }
 
   bool read_string_raw(const char*& begin_out, size_t& len_out, bool& has_escape)
@@ -686,39 +640,39 @@ private:
   }
 
   __attribute__((always_inline))
-  ERL_NIF_TERM make_string_term(const char* s, size_t len, bool has_escape, std::string& buf)
+  Term make_string_term(const char* s, size_t len, bool has_escape, std::string& buf)
   {
     if (!has_escape) [[likely]] {
       if (!check_utf8(s, len)) [[unlikely]] {
         m_err = "invalid UTF-8 in JSON string";
-        return 0;
+        return B::none();
       }
-      return make_span_term(m_env, m_input_bin, m_beg, m_end, std::string_view(s, len), m_opts.copy_strings);
+      return make_span_term<B>(m_env, m_input_bin, m_beg, m_end, std::string_view(s, len), m_opts.copy_strings);
     }
 
     std::string_view unescaped = unescape(s, len, buf);
     // m_last_string_ascii reflects the raw (escaped) bytes, not unescaped output
     if (m_opts.validate_utf8 && first_invalid_utf8(unescaped.data(), unescaped.size()) != UTF8_OK) {
       m_err = "invalid UTF-8 in JSON string";
-      return 0;
+      return B::none();
     }
-    return make_binary(m_env, unescaped);
+    return make_binary_term<B>(m_env, unescaped);
   }
 
   __attribute__((always_inline))
-  ERL_NIF_TERM make_key_term(const char* s, size_t len, bool has_escape, std::string& buf)
+  Term make_key_term(const char* s, size_t len, bool has_escape, std::string& buf)
   {
     if (!has_escape && m_use_key_cache) {
       uint64_t pre, tail;
-      uint32_t h = KeyCache::hash_and_words(s, len, pre, tail);
-      if (ERL_NIF_TERM cached = m_key_cache.lookup_with_words(s, len, h, pre, tail))
+      uint32_t h = KeyCache<B>::hash_and_words(s, len, pre, tail);
+      if (Term cached = m_key_cache.lookup_with_words(s, len, h, pre, tail))
         return cached;
       if (!check_utf8(s, len)) {
         m_err = "invalid UTF-8 in JSON string";
-        return 0;
+        return B::none();
       }
       std::string_view sv(s, len);
-      auto term = make_binary(m_env, sv);
+      auto term = make_binary_term<B>(m_env, sv);
       m_key_cache.insert_with_words(s, len, h, pre, tail, term);
       return term;
     }
@@ -728,29 +682,29 @@ private:
       sv = unescape(s, len, buf);
       if (m_opts.validate_utf8 && first_invalid_utf8(sv.data(), sv.size()) != UTF8_OK) {
         m_err = "invalid UTF-8 in JSON string";
-        return 0;
+        return B::none();
       }
     } else {
       sv = std::string_view(s, len);
       if (!check_utf8(sv.data(), sv.size())) {
         m_err = "invalid UTF-8 in JSON string";
-        return 0;
+        return B::none();
       }
     }
 
     if (m_opts.hdr_atom) {
-      return enif_make_atom_len(m_env, sv.data(), sv.size());
+      return B::make_atom_len(m_env, sv.data(), sv.size());
     }
     if (m_opts.hdr_existing_atom) {
-      ERL_NIF_TERM t;
-      return enif_make_existing_atom_len(m_env, sv.data(), sv.size(), &t, ERL_NIF_LATIN1)
-           ? t : make_binary(m_env, sv);
+      Term t;
+      return B::make_existing_atom_len(m_env, sv.data(), sv.size(), &t)
+           ? t : make_binary_term<B>(m_env, sv);
     }
-    return make_binary(m_env, sv);
+    return make_binary_term<B>(m_env, sv);
   }
 
   // ---- number parsing ----
-  ERL_NIF_TERM parse_number()
+  Term parse_number()
   {
     const char* start = m_p;
     bool neg = (*m_p == '-');
@@ -780,19 +734,19 @@ private:
       // std::from_chars for floating-point isn't available on all platforms
       // (e.g. older Apple libc++), so use glazer_atof.hpp here.
       auto [ep, ec] = glz::fp::from_chars(start, m_p, d);
-      if (ec != std::errc{}) return 0;
-      return enif_make_double(m_env, d);
+      if (ec != std::errc{}) return B::none();
+      return B::make_double(m_env, d);
     }
 
     // Integer: 1..18 digits were accumulated above and always fit in int64.
     if (ndigits >= 1 && ndigits <= 18) [[likely]] {
       int64_t v = static_cast<int64_t>(acc);
-      return enif_make_int64(m_env, neg ? -v : v);
+      return B::make_int64(m_env, neg ? -v : v);
     }
     // Empty or longer than 18 digits: bigint fallback (below).
     // Bigint
-    ERL_NIF_TERM r = glz::BigInt::decode(m_env, start, m_p);
-    return r ? r : (ERL_NIF_TERM)0;
+    Term r = BigIntT<B>::decode(m_env, start, m_p);
+    return r ? r : B::none();
   }
 
   // ---- value-type dispatch table ----
@@ -821,17 +775,17 @@ private:
   // a long branch chain (range 0x22-0x7B = 89 slots, too sparse for a
   // jump table) — the table indirection cuts ~24% of decode instructions.
   __attribute__((always_inline))
-  ERL_NIF_TERM parse_value(std::string& scratch)
+  Term parse_value(std::string& scratch)
   {
     skip_ws();
     if (m_p >= m_end) [[unlikely]]
-      return 0;
+      return B::none();
 
     static constexpr auto tbl = make_value_action_table();
     switch (tbl.data[(unsigned char)*m_p]) {
       case VA_STR: {
         const char* s; size_t len; bool has_escape;
-        if (!read_string_raw(s, len, has_escape)) return 0;
+        if (!read_string_raw(s, len, has_escape)) return B::none();
         return make_string_term(s, len, has_escape, scratch);
       }
 
@@ -841,54 +795,54 @@ private:
       case VA_TRUE:
         if (m_p + 4 <= m_end && memcmp(m_p+1, "rue", 3) == 0) {
           m_p += 4;
-          return AM_TRUE;
+          return B::am_true();
         }
-        return 0;
+        return B::none();
       case VA_FALSE:
         if (m_p + 5 <= m_end && memcmp(m_p+1, "alse", 4) == 0) {
           m_p += 5;
-          return AM_FALSE;
+          return B::am_false();
         }
-        return 0;
+        return B::none();
       case VA_NULL:
         if (m_p + 4 <= m_end && memcmp(m_p+1, "ull", 3) == 0) {
           m_p += 4;
           return m_opts.null_term;
         }
-        return 0;
+        return B::none();
 
       case VA_NUM:
         return parse_number();
 
       default:
-        return 0;
+        return B::none();
     }
   }
 
-  ERL_NIF_TERM parse_array(std::string& scratch)
+  Term parse_array(std::string& scratch)
   {
     assert(*m_p == '[');
     DepthGuard guard(this);
-    if (!guard.check()) [[unlikely]] return 0;
+    if (!guard.check()) [[unlikely]] return B::none();
 
     const size_t base = m_stk_vals.size();
     if (m_p < m_end && *m_p == ']') {
       ++m_p;
-      return enif_make_list_from_array(m_env, nullptr, 0);
+      return B::make_list_from_array(m_env, nullptr, 0);
     }
 
     for (;;) {
       auto v = parse_value(scratch);
-      if (!v) [[unlikely]] return 0;
-      m_stk_vals.push_back(v);
+      if (!v) [[unlikely]] return B::none();
+      m_stk_vals.push_back(std::move(v));
       skip_ws();
-      if (m_p >= m_end) [[unlikely]] return 0;
+      if (m_p >= m_end) [[unlikely]] return B::none();
       if (*m_p == ']')  { ++m_p; break; }
-      if (*m_p != ',')  [[unlikely]] return 0;
+      if (*m_p != ',')  [[unlikely]] return B::none();
       ++m_p;
     }
     const size_t n = m_stk_vals.size() - base;
-    ERL_NIF_TERM list = enif_make_list_from_array(m_env, m_stk_vals.data() + base, unsigned(n));
+    Term list = B::make_list_from_array(m_env, m_stk_vals.data() + base, unsigned(n));
     m_stk_vals.set_size(base);
     return list;
   }
@@ -899,18 +853,18 @@ private:
   // hash set for the common case. Used for the object_as_tuple path, which
   // has no map-based shortcut.
   template <size_t N>
-  static void dedupe_pairs_last(SmallTermVec<N>& pairs, ErlNifEnv* env)
+  static void dedupe_pairs_last(SmallTermVec<N, B>& pairs, Env* env)
   {
     size_t n = pairs.size();
     size_t out = 0;
     for (size_t i = 0; i < n; ++i) {
-      int arity_i; const ERL_NIF_TERM* tp_i;
-      enif_get_tuple(env, pairs.data()[i], &arity_i, &tp_i);
+      int arity_i; const Term* tp_i;
+      B::get_tuple(env, pairs.data()[i], &arity_i, &tp_i);
       bool dup = false;
       for (size_t j = i + 1; j < n; ++j) {
-        int arity_j; const ERL_NIF_TERM* tp_j;
-        enif_get_tuple(env, pairs.data()[j], &arity_j, &tp_j);
-        if (enif_compare(tp_i[0], tp_j[0]) == 0) { dup = true; break; }
+        int arity_j; const Term* tp_j;
+        B::get_tuple(env, pairs.data()[j], &arity_j, &tp_j);
+        if (B::compare(tp_i[0], tp_j[0]) == 0) { dup = true; break; }
       }
       if (!dup)
         pairs.data()[out++] = pairs.data()[i];
@@ -928,20 +882,20 @@ private:
   // When `ords` is non-null, uses pre-computed sort metadata from parse_object
   // (avoids enif_inspect_binary on every key). Falls back to enif_inspect_binary
   // when any key has ptr==nullptr (escaped keys).
-  static bool presort_binary_keys(ErlNifEnv* env,
-                                  ERL_NIF_TERM* keys, ERL_NIF_TERM* vals, size_t n,
+  static bool presort_binary_keys(Env* env,
+                                  Term* keys, Term* vals, size_t n,
                                   const KeyOrd* ords = nullptr)
   {
     KeyOrd local[FLATMAP_LIMIT];
     if (!ords) {
       for (size_t i = 0; i < n; ++i) {
-        ErlNifBinary bin;
-        if (!enif_inspect_binary(env, keys[i], &bin)) return false;
+        Bytes bin;
+        if (!B::inspect_binary(env, keys[i], &bin)) return false;
         uint64_t pre = 0;
-        size_t   cp  = bin.size < 8 ? bin.size : 8;
-        memcpy(&pre, bin.data, cp);
+        size_t   cp  = B::bytes_size(bin) < 8 ? B::bytes_size(bin) : 8;
+        memcpy(&pre, B::bytes_data(bin), cp);
         pre = __builtin_bswap64(pre);
-        local[i] = {pre, bin.data, bin.size};
+        local[i] = {pre, B::bytes_data(bin), B::bytes_size(bin)};
       }
       ords = local;
     } else {
@@ -955,13 +909,13 @@ private:
           if (ords[i].ptr) {
             local[i] = ords[i];
           } else {
-            ErlNifBinary bin;
-            if (!enif_inspect_binary(env, keys[i], &bin)) return false;
+            Bytes bin;
+            if (!B::inspect_binary(env, keys[i], &bin)) return false;
             uint64_t pre = 0;
-            size_t   cp  = bin.size < 8 ? bin.size : 8;
-            memcpy(&pre, bin.data, cp);
+            size_t   cp  = B::bytes_size(bin) < 8 ? B::bytes_size(bin) : 8;
+            memcpy(&pre, B::bytes_data(bin), cp);
             pre = __builtin_bswap64(pre);
-            local[i] = {pre, bin.data, bin.size};
+            local[i] = {pre, B::bytes_data(bin), B::bytes_size(bin)};
           }
         }
         ords = local;
@@ -999,20 +953,22 @@ private:
       perm[j] = uint8_t(i);
     }
 
-    ERL_NIF_TERM sk[FLATMAP_LIMIT], sv[FLATMAP_LIMIT];
+    // perm is a permutation of 0..n-1, so each source slot is read once.
+    Term sk[FLATMAP_LIMIT], sv[FLATMAP_LIMIT];
     for (size_t i = 0; i < n; ++i) {
-      sk[i] = keys[perm[i]];
-      sv[i] = vals[perm[i]];
+      sk[i] = std::move(keys[perm[i]]);
+      sv[i] = std::move(vals[perm[i]]);
     }
-    memcpy(keys, sk, n * sizeof(ERL_NIF_TERM));
-    memcpy(vals, sv, n * sizeof(ERL_NIF_TERM));
+    std::move(sk, sk + n, keys);
+    std::move(sv, sv + n, vals);
     return true;
   }
 
   // Build a map from n parallel key/value terms. Same result as
-  // SmallTermVec::to_erl_map: duplicate keys fall back to put-in-order (last wins),
-  // and dedupe_keys rebuilds the map through put.
-  ERL_NIF_TERM make_map(ERL_NIF_TERM* keys, ERL_NIF_TERM* vals, size_t n,
+  // SmallTermVec::to_erl_map: when keys repeat, the last value for a key wins.
+  // A map built without duplicates needs no second pass, so dedupe_keys does
+  // not change the result here.
+  Term make_map(Term* keys, Term* vals, size_t n,
                         const KeyOrd* ords = nullptr)
   {
     if (n >= MIN_ORDERED_MEMBERS && n <= FLATMAP_LIMIT &&
@@ -1020,76 +976,61 @@ private:
       presort_binary_keys(m_env, keys, vals, n, ords);
     }
 
-    ERL_NIF_TERM map = 0;
-    if (!enif_make_map_from_arrays(m_env, keys, vals, unsigned(n), &map)) [[unlikely]] {
-      map = enif_make_new_map(m_env);
-      for (size_t i = 0; i < n; ++i) {
-        ERL_NIF_TERM next;
-        enif_make_map_put(m_env, map, keys[i], vals[i], &next);
-        map = next;
-      }
-    }
-    if (m_opts.dedupe_keys && map) {
-      ERL_NIF_TERM deduped = enif_make_new_map(m_env);
-      for (size_t i = 0; i < n; ++i) {
-        ERL_NIF_TERM next;
-        enif_make_map_put(m_env, deduped, keys[i], vals[i], &next);
-        deduped = next;
-      }
-      return deduped;
-    }
+    Term map = B::none();
+    if (!B::make_map_from_arrays(m_env, keys, vals, unsigned(n), &map)) [[unlikely]]
+      map = B::make_map_last_wins(m_env, keys, vals, n);
     return map;
   }
 
-  ERL_NIF_TERM parse_object(std::string& scratch)
+  Term parse_object(std::string& scratch)
   {
     assert(*m_p == '{');
     DepthGuard guard(this);
-    if (!guard.check()) [[unlikely]] return 0;
+    if (!guard.check()) [[unlikely]] return B::none();
 
     if (m_opts.object_as_tuple) {
-      SmallTermVec<32> pairs;
+      SmallTermVec<32, B> pairs;
 
       if (m_p < m_end && *m_p == '}') { ++m_p;
-        return enif_make_tuple1(m_env, enif_make_list_from_array(m_env, nullptr, 0)); }
+        return B::make_tuple1(m_env, B::make_list_from_array(m_env, nullptr, 0)); }
 
       for (;;) {
-        if (m_p >= m_end || *m_p != '"') [[unlikely]] return 0;
+        if (m_p >= m_end || *m_p != '"') [[unlikely]] return B::none();
 
         const char* ks;
         size_t      kl;
         bool        ke;
 
-        if (!read_string_raw(ks, kl, ke)) [[unlikely]] return 0;
+        if (!read_string_raw(ks, kl, ke)) [[unlikely]] return B::none();
 
         auto key = make_key_term(ks, kl, ke, scratch);
-        if (!key) [[unlikely]] return 0;
+        if (!key) [[unlikely]] return B::none();
 
         if (m_p < m_end && *m_p == ':')
           ++m_p;
         else {
           skip_ws();
-          if (m_p >= m_end || *m_p != ':') [[unlikely]] return 0;
+          if (m_p >= m_end || *m_p != ':') [[unlikely]] return B::none();
           ++m_p;
         }
 
         auto val = parse_value(scratch);
-        if (!val) [[unlikely]] return 0;
+        if (!val) [[unlikely]] return B::none();
 
-        pairs.push_back(enif_make_tuple2(m_env, key, val));
+        pairs.push_back(B::make_tuple2(m_env, std::move(key), std::move(val)));
         skip_ws();
 
-        if (m_p >= m_end) [[unlikely]] return 0;
+        if (m_p >= m_end) [[unlikely]] return B::none();
 
         if (*m_p == '}') { ++m_p; break; }
-        if (*m_p != ',') [[unlikely]] return 0;
+        if (*m_p != ',') [[unlikely]] return B::none();
         ++m_p;
         skip_ws();
       }
       if (m_opts.dedupe_keys)
         dedupe_pairs_last(pairs, m_env);
 
-      return enif_make_tuple1(m_env, pairs.to_erl_list(m_env));
+      return B::make_tuple1(m_env, pairs.to_erl_list(m_env));
     }
 
     const size_t base  = m_stk_keys.size();
@@ -1098,7 +1039,7 @@ private:
 
     if (m_p < m_end && *m_p == '}') {
       ++m_p;
-      return enif_make_new_map(m_env);
+      return B::make_new_map(m_env);
     }
 
     for (;;) {
@@ -1107,35 +1048,35 @@ private:
       bool        kesc;
 
       if (!read_string_raw(kstr, klen, kesc))
-        [[unlikely]] return 0;
+        [[unlikely]] return B::none();
 
       auto key = make_key_term(kstr, klen, kesc, scratch);
-      if (!key) [[unlikely]] return 0;
-      m_stk_keys.push_back(key);
+      if (!key) [[unlikely]] return B::none();
+      m_stk_keys.push_back(std::move(key));
       push_key_ord(kstr, klen, kesc);
 
       if (m_p < m_end && *m_p == ':')
         ++m_p;
       else {
         skip_ws();
-        if (m_p >= m_end || *m_p != ':') [[unlikely]] return 0;
+        if (m_p >= m_end || *m_p != ':') [[unlikely]] return B::none();
         ++m_p;
       }
 
       auto val = parse_value(scratch);
-      if (!val) [[unlikely]] return 0;
-      m_stk_vals.push_back(val);
+      if (!val) [[unlikely]] return B::none();
+      m_stk_vals.push_back(std::move(val));
       skip_ws();
 
-      if (m_p >= m_end) [[unlikely]] return 0;
+      if (m_p >= m_end) [[unlikely]] return B::none();
       if (*m_p == '}') { ++m_p; break; }
-      if (*m_p != ',') [[unlikely]] return 0;
+      if (*m_p != ',') [[unlikely]] return B::none();
       ++m_p;
       skip_ws();
     }
 
     const size_t n = m_stk_vals.size() - vbase;
-    ERL_NIF_TERM map = make_map(m_stk_keys.data() + base, m_stk_vals.data() + vbase, n,
+    Term map = make_map(m_stk_keys.data() + base, m_stk_vals.data() + vbase, n,
                                 m_key_ords + obase);
     m_stk_keys.set_size(base);
     m_stk_vals.set_size(vbase);
@@ -1143,6 +1084,8 @@ private:
     return map;
   }
 };
+
+// The NIF build's decoder
 
 //-----------------------------------------------------------------------------
 // Value-boundary scanner — finds where the next complete top-level JSON value
@@ -1261,38 +1204,6 @@ struct Scanner {
   }
 };
 
-inline ERL_NIF_TERM scan_state_to_term(ErlNifEnv* env, const ScanState& st)
-{
-  static const ERL_NIF_TERM s_atoms[] = {AM_FALSE, AM_TRUE};
-
-  return enif_make_tuple6(env,
-    enif_make_uint64(env, st.pos),
-    enif_make_uint(env, st.depth),
-    s_atoms[st.in_string],
-    s_atoms[st.escape],
-    s_atoms[st.started],
-    s_atoms[st.scalar]
-  );
-}
-
-inline bool scan_state_from_term(ErlNifEnv* env, ERL_NIF_TERM term, ScanState& st)
-{
-  int arity; const ERL_NIF_TERM* tp;
-  if (enif_is_identical(term, AM_UNDEFINED)) return true;
-  if (!enif_get_tuple(env, term, &arity, &tp) || arity != 6) return false;
-
-  ErlNifUInt64 pos;
-  unsigned     depth;
-  if (!enif_get_uint64(env, tp[0], &pos)) return false;
-  if (!enif_get_uint(env, tp[1], &depth)) return false;
-  st.pos       = pos;
-  st.depth     = depth;
-  st.in_string = enif_is_identical(tp[2], AM_TRUE);
-  st.escape    = enif_is_identical(tp[3], AM_TRUE);
-  st.started   = enif_is_identical(tp[4], AM_TRUE);
-  st.scalar    = enif_is_identical(tp[5], AM_TRUE);
-  return true;
-}
 
 //-----------------------------------------------------------------------------
 // Direct Erlang-term → JSON encoder (no intermediate generic_u64 tree)
@@ -1444,7 +1355,7 @@ inline int json_scan_validate(const char* data, size_t len)
       validated = true;
     }
     if (esc_mask) {
-      if (validated) return 0;
+      if (validated) return 0;   // valid UTF-8 with escapes
       has_escape = true;
     }
     p += 32;
@@ -1470,7 +1381,7 @@ inline int json_scan_validate(const char* data, size_t len)
       validated = true;
     }
     if (esc_mask) {
-      if (validated) return 0;
+      if (validated) return 0;   // valid UTF-8 with escapes
       has_escape = true;
     }
     p += 16;
@@ -1773,18 +1684,23 @@ static inline void short_copy(char* dst, const char* src, size_t n) {
   }
 }
 
-struct JSONEncoder {
-  JSONEncoder(ErlNifEnv* env, const JSONEncodeOpts& opts, OutBuf& out)
-    : m_env(env), m_opts(opts), m_out(out), m_err(nullptr), m_err_term(0)
+template <class B>
+struct JSONEncoderT {
+  using Term  = typename B::Term;
+  using Env   = typename B::Env;
+  using Bytes = typename B::Bytes;
+
+  JSONEncoderT(Env* env, const JSONEncodeOptsT<B>& opts, OutBuf& out)
+    : m_env(env), m_opts(opts), m_out(out), m_err(nullptr), m_err_term(B::none())
   {
-    thread_local AtomNameCache tl_atom_cache;
+    thread_local AtomNameCache<B> tl_atom_cache;
     m_atom_cache = &tl_atom_cache;
     m_plain_ok = !opts.uescape && !opts.escape_fwd_slash && !opts.force_utf8;
   }
 
-  ErlNifEnv*   env()       const { return m_env;      }
+  Env*         env()       const { return m_env;      }
   const char*  err()       const { return m_err;      }
-  ERL_NIF_TERM err_term()  const { return m_err_term; }
+  Term         err_term()  const { return m_err_term; }
 
   // Output budget in bytes. The normal scheduler encodes with a budget; once
   // the output would exceed it, encoding stops and the NIF reruns the call on a
@@ -1824,7 +1740,7 @@ struct JSONEncoder {
                    vceqq_u8(v, vdupq_n_u8('"'))),
           vceqq_u8(v, vdupq_n_u8('\\')));
         const unsigned live = (1u << n) - 1;
-        if (neon_movemask(esc) & live) return 0;
+        if (neon_movemask(esc) & live) return B::none();
         bool has_hi = neon_movemask_highbit(v) & live;
         if (has_hi && first_invalid_utf8(data, n) != UTF8_OK) return -1;
         m_out.ensure(n + 18);
@@ -1885,7 +1801,7 @@ struct JSONEncoder {
         vorrq_u8((uint8x16_t)vcgtq_s8(vcmp, vreinterpretq_s8_u8(veorq_u8(v, vbias))),
                  vceqq_u8(v, vq)),
         vceqq_u8(v, vbs));
-      if (neon_movemask(esc) != 0) return 0;
+      if (neon_movemask(esc) != 0) return B::none();
       has_hi |= neon_any_highbit(v);
       vst1q_u8(reinterpret_cast<uint8_t*>(base + 1 + i), v);
     }
@@ -1903,11 +1819,11 @@ struct JSONEncoder {
                      vreinterpretq_s8_u8(veorq_u8(v, vdupq_n_u8(0x80)))),
                    vceqq_u8(v, vdupq_n_u8('"'))),
           vceqq_u8(v, vdupq_n_u8('\\')));
-        if (neon_movemask(esc) & ((1u << r) - 1)) return 0;
+        if (neon_movemask(esc) & ((1u << r) - 1)) return B::none();
         has_hi |= (neon_movemask_highbit(v) & ((1u << r) - 1)) != 0;
         vst1q_u8(reinterpret_cast<uint8_t*>(base + 1 + i), v);
       } else {
-        if (short_needs_escape(data + i, r)) return 0;
+        if (short_needs_escape(data + i, r)) return B::none();
         has_hi |= glz::utf8::short_any_high_bit(data + i, r);
         short_copy(base + 1 + i, data + i, r);
       }
@@ -1930,7 +1846,7 @@ struct JSONEncoder {
       const __m256i esc = _mm256_or_si256(_mm256_or_si256(_mm256_cmpgt_epi8(vcmp, _mm256_xor_si256(v, vbias)),
                                                            _mm256_cmpeq_epi8(v, vq)),
                                            _mm256_cmpeq_epi8(v, vbs));
-      if (_mm256_movemask_epi8(esc) != 0) return 0;
+      if (_mm256_movemask_epi8(esc) != 0) return B::none();
       has_hi |= (_mm256_movemask_epi8(v) != 0);
       _mm256_storeu_si256(reinterpret_cast<__m256i*>(base + 1 + i), v);
     }
@@ -1944,7 +1860,7 @@ struct JSONEncoder {
         const __m128i esc = _mm_or_si128(_mm_or_si128(_mm_cmpgt_epi8(vcmp16, _mm_xor_si128(v, vbias16)),
                                                        _mm_cmpeq_epi8(v, vq16)),
                                           _mm_cmpeq_epi8(v, vbs16));
-        if (_mm_movemask_epi8(esc) != 0) return 0;
+        if (_mm_movemask_epi8(esc) != 0) return B::none();
         has_hi |= (_mm_movemask_epi8(v) != 0);
         _mm_storeu_si128(reinterpret_cast<__m128i*>(base + 1 + i), v);
       }
@@ -1992,62 +1908,62 @@ struct JSONEncoder {
     m_out.commit(n + 2);
     return 1;
 #else
-    return 0;
+    return B::none();
 #endif
   }
 
-  bool encode(ERL_NIF_TERM term)
+  bool encode(Term term)
   {
     if (over_budget(0)) [[unlikely]] return budget_error(term);
-    switch (fast_term_type(m_env, term)) {
-      case ERL_NIF_TERM_TYPE_BITSTRING: {
-        ErlNifBinary bin;
-        if (!enif_inspect_binary(m_env, term, &bin)) return false;
-        if (over_budget(bin.size)) [[unlikely]] return budget_error(term);
-        const char* data = reinterpret_cast<const char*>(bin.data);
+    switch (B::term_kind(m_env, term)) {
+      case TermKind::Bitstring: {
+        Bytes bin;
+        if (!B::inspect_binary(m_env, term, &bin)) return false;
+        if (over_budget(B::bytes_size(bin))) [[unlikely]] return budget_error(term);
+        const char* data = reinterpret_cast<const char*>(B::bytes_data(bin));
         {
-          int rc = emit_plain_utf8(data, bin.size);
+          int rc = emit_plain_utf8(data, B::bytes_size(bin));
           if (rc > 0) return true;
           if (rc < 0) [[unlikely]] return error("invalid UTF-8 in string", term);
         }
         // emit_plain_utf8 returned 0: string has escape chars.
         if (!m_opts.uescape && !m_opts.escape_fwd_slash && !m_opts.force_utf8) {
-          int rc = json_scan_validate(data, bin.size);
+          int rc = json_scan_validate(data, B::bytes_size(bin));
           if (rc < 0) [[unlikely]]
             return error("invalid UTF-8 in string", term);
           if (rc > 0) {
-            m_out.push_quoted({data, bin.size});
+            m_out.push_quoted({data, B::bytes_size(bin)});
             return true;
           }
-          json_escape_string({data, bin.size}, m_out);
+          json_escape_string({data, B::bytes_size(bin)}, m_out);
           return true;
         }
         // Slow path for special options.
-        const bool valid_utf8 = first_invalid_utf8(data, bin.size) == UTF8_OK;
+        const bool valid_utf8 = first_invalid_utf8(data, B::bytes_size(bin)) == UTF8_OK;
         if (!m_opts.force_utf8 && !valid_utf8) [[unlikely]]
           return error("invalid UTF-8 in string", term);
-        return escape_string({data, bin.size});
+        return escape_string({data, B::bytes_size(bin)});
       }
 
-      case ERL_NIF_TERM_TYPE_INTEGER:
+      case TermKind::Integer:
         return encode_integer(term);
 
-      case ERL_NIF_TERM_TYPE_MAP:
+      case TermKind::Map:
         return encode_map(term);
 
-      case ERL_NIF_TERM_TYPE_LIST:
+      case TermKind::List:
         return encode_list(term);
 
-      case ERL_NIF_TERM_TYPE_ATOM:
+      case TermKind::Atom:
         return encode_atom(term);
 
-      case ERL_NIF_TERM_TYPE_FLOAT:
+      case TermKind::Float:
         return encode_float(term);
 
-      case ERL_NIF_TERM_TYPE_TUPLE: {
-        int arity; const ERL_NIF_TERM* tp;
-        enif_get_tuple(m_env, term, &arity, &tp);
-        if (arity == 1 && enif_is_list(m_env, tp[0])) [[likely]]
+      case TermKind::Tuple: {
+        int arity; const Term* tp;
+        B::get_tuple(m_env, term, &arity, &tp);
+        if (arity == 1 && B::is_list(m_env, tp[0])) [[likely]]
           return encode_proplist_inline(tp[0]);
         return error("tuple is not an object", term);
       }
@@ -2058,13 +1974,13 @@ struct JSONEncoder {
   }
 
 private:
-  ErlNifEnv*            m_env;
-  const JSONEncodeOpts& m_opts;
+  Env*                   m_env;
+  const JSONEncodeOptsT<B>& m_opts;
   OutBuf&               m_out;
-  AtomNameCache*        m_atom_cache;
+  AtomNameCache<B>*     m_atom_cache;
   char                  m_atom_buf[256]; // scratch for atom → string_view
   const char*           m_err;
-  ERL_NIF_TERM          m_err_term;
+  Term          m_err_term;
 
   // Nesting depth of encode_map/encode_list. Same cap as the decoder, so a
   // term that decodes can always be encoded back, and so deep terms fail with
@@ -2090,7 +2006,7 @@ private:
     m_over_budget = true;
     return true;
   }
-  bool budget_error(ERL_NIF_TERM term) { return error("output budget exceeded", term); }
+  bool budget_error(Term term) { return error("output budget exceeded", term); }
 
   bool escape_string(std::string_view sv)
   {
@@ -2219,23 +2135,23 @@ private:
     return true;
   }
 
-  bool encode_integer(ERL_NIF_TERM term)
+  bool encode_integer(Term term)
   {
-    ErlNifSInt64 i;
-    if (enif_get_int64(m_env, term, &i)) [[likely]] {
+    int64_t i;
+    if (B::get_int64(m_env, term, &i)) [[likely]] {
       m_out.ensure(20);
       auto tail = m_out.tail();
       m_out.commit(size_t(glz::fmt::to_text_from_integer(tail, i) - tail));
       return true;
     }
-    return glz::BigInt::encode(m_env, term, m_out)
+    return BigIntT<B>::encode(m_env, term, m_out)
         || error("cannot encode integer", term);
   }
 
-  bool encode_float(ERL_NIF_TERM term)
+  bool encode_float(Term term)
   {
     double d;
-    if (!enif_get_double(m_env, term, &d)) [[unlikely]]
+    if (!B::get_double(m_env, term, &d)) [[unlikely]]
       return error("not a float", term);
     if (!std::isfinite(d)) [[unlikely]] {
       m_out.push("null", 4);
@@ -2248,16 +2164,16 @@ private:
   }
 
   // Writes one object member key and its ':'.
-  bool encode_member_key(ERL_NIF_TERM key)
+  bool encode_member_key(Term key)
   {
     // Fast path: atom keys with cached escaped representation (key + colon).
 #ifdef GLAZER_SHIM_TERMS
-    if (enif_term_type(m_env, key) == ERL_NIF_TERM_TYPE_ATOM) {
+    if (B::term_kind(m_env, key) == TermKind::Atom) {
 #else
-    if ((static_cast<uintptr_t>(key) & 0x3F) == 0x0B) {
+    if (B::is_immediate_atom(key)) {
 #endif
       size_t cached_len;
-      const char* cached = m_atom_cache->lookup(key, cached_len);
+      const char* cached = m_atom_cache->lookup(B::term_word(key), cached_len);
       if (cached) {
         m_out.push(cached, cached_len);
         return true;
@@ -2268,8 +2184,8 @@ private:
       m_out.push(':');
       size_t after = m_out.view().size();
       size_t emitted = after - before;
-      if (emitted < AtomNameCache::MAX_CACHED_LEN)
-        m_atom_cache->insert(key, m_out.view().data() + before, emitted);
+      if (emitted < AtomNameCache<B>::MAX_CACHED_LEN)
+        m_atom_cache->insert(B::term_word(key), m_out.view().data() + before, emitted);
       return true;
     }
     if (!encode_key(key)) [[unlikely]] return false;
@@ -2277,7 +2193,7 @@ private:
     return true;
   }
 
-  bool encode_binary_key(ERL_NIF_TERM key, const char* data, size_t n)
+  bool encode_binary_key(Term key, const char* data, size_t n)
   {
     {
       int rc = emit_plain_utf8(data, n);
@@ -2300,40 +2216,40 @@ private:
     return escape_string({data, n});
   }
 
-  bool encode_key(ERL_NIF_TERM key)
+  bool encode_key(Term key)
   {
-    switch (fast_term_type(m_env, key)) {
-      case ERL_NIF_TERM_TYPE_BITSTRING: {
-        ErlNifBinary bin;
-        if (!enif_inspect_binary(m_env, key, &bin))
+    switch (B::term_kind(m_env, key)) {
+      case TermKind::Bitstring: {
+        Bytes bin;
+        if (!B::inspect_binary(m_env, key, &bin))
           return error("not a binary", key);
-        return encode_binary_key(key, reinterpret_cast<const char*>(bin.data), bin.size);
+        return encode_binary_key(key, reinterpret_cast<const char*>(B::bytes_data(bin)), B::bytes_size(bin));
       }
-      case ERL_NIF_TERM_TYPE_ATOM:
+      case TermKind::Atom:
         return encode_atom_key(key);
-      case ERL_NIF_TERM_TYPE_INTEGER: {
+      case TermKind::Integer: {
         m_out.push('"');
-        if (!glz::BigInt::encode(m_env, key, m_out))
+        if (!BigIntT<B>::encode(m_env, key, m_out))
           return error("cannot encode integer", key);
         m_out.push('"');
         return true;
       }
-      case ERL_NIF_TERM_TYPE_LIST: {
-        if (enif_is_empty_list(m_env, key))
+      case TermKind::List: {
+        if (B::is_empty_list(m_env, key))
           return escape_string("");
 
-        ERL_NIF_TERM h, t = key;
+        Term h, t = key;
         int i = 0;
         const int max_len = sizeof(m_atom_buf) - 1;
-        while (enif_get_list_cell(m_env, t, &h, &t)) {
+        while (B::get_list_cell(m_env, t, &h, &t)) {
           unsigned int ch;
-          if (!enif_get_uint(m_env, h, &ch) || ch > 255) [[unlikely]]
+          if (!B::get_uint(m_env, h, &ch) || ch > 255) [[unlikely]]
             return error("list key is not a charlist", key);
           m_atom_buf[i++] = static_cast<char>(ch);
           if (i > max_len) [[unlikely]]
             return error("charlist key is too long", key);
         }
-        if (!enif_is_empty_list(m_env, t)) [[unlikely]]
+        if (!B::is_empty_list(m_env, t)) [[unlikely]]
           return error("list key is not a proper charlist", key);
         return escape_latin1(m_atom_buf, i);
       }
@@ -2342,17 +2258,17 @@ private:
     }
   }
 
-  inline bool encode_map(ERL_NIF_TERM term)
+  inline bool encode_map(Term term)
   {
     if (m_depth >= MAX_DEPTH) [[unlikely]] return error("exceeded maximum nesting depth", term);
     DepthScope depth_scope(m_depth);
     size_t map_size = 0;
-    if (enif_get_map_size(m_env, term, &map_size)) [[likely]]
+    if (B::get_map_size(m_env, term, &map_size)) [[likely]]
       m_out.reserve(map_size * 24 + 2);
     m_out.push('{');
-    auto iter = MapIterator::create(m_env, term);
+    auto iter = B::MapIter::create(m_env, term);
     if (!iter) [[unlikely]] return false;
-    ERL_NIF_TERM k, v;
+    Term k, v;
     bool first = true;
     while (iter->get_pair(&k, &v)) {
       if (!first) m_out.push(',');
@@ -2365,41 +2281,41 @@ private:
     return true;
   }
 
-  inline bool encode_list(ERL_NIF_TERM term)
+  inline bool encode_list(Term term)
   {
     if (m_depth >= MAX_DEPTH) [[unlikely]] return error("exceeded maximum nesting depth", term);
     DepthScope depth_scope(m_depth);
     unsigned list_len = 0;
-    if (enif_get_list_length(m_env, term, &list_len)) [[likely]]
+    if (B::get_list_length(m_env, term, &list_len)) [[likely]]
       m_out.reserve(static_cast<size_t>(list_len) * 12 + 2);
     m_out.push('[');
-    ERL_NIF_TERM h, t = term;
+    Term h, t = term;
     bool first = true;
-    while (enif_get_list_cell(m_env, t, &h, &t)) {
+    while (B::get_list_cell(m_env, t, &h, &t)) {
       if (!first) m_out.push(',');
       first = false;
       if (!encode(h)) [[unlikely]]
         return error("cannot encode list element", h);
     }
-    if (!enif_is_empty_list(m_env, t)) [[unlikely]]  // improper list
+    if (!B::is_empty_list(m_env, t)) [[unlikely]]  // improper list
       return error("improper list", t);
     m_out.push(']');
     return true;
   }
 
-  bool encode_proplist_inline(ERL_NIF_TERM term)
+  bool encode_proplist_inline(Term term)
   {
     if (m_depth >= MAX_DEPTH) [[unlikely]] return error("exceeded maximum nesting depth", term);
     DepthScope depth_scope(m_depth);
     unsigned list_len = 0;
-    if (enif_get_list_length(m_env, term, &list_len)) [[likely]]
+    if (B::get_list_length(m_env, term, &list_len)) [[likely]]
       m_out.reserve(static_cast<size_t>(list_len) * 24 + 2);
     m_out.push('{');
-    ERL_NIF_TERM h, t = term;
+    Term h, t = term;
     bool first = true;
-    while (enif_get_list_cell(m_env, t, &h, &t)) {
-      int pa; const ERL_NIF_TERM* pp;
-      if (!enif_get_tuple(m_env, h, &pa, &pp) || pa != 2) [[unlikely]]
+    while (B::get_list_cell(m_env, t, &h, &t)) {
+      int pa; const Term* pp;
+      if (!B::get_tuple(m_env, h, &pa, &pp) || pa != 2) [[unlikely]]
         return error("not a tuple", h);
       if (!first) m_out.push(',');
       first = false;
@@ -2409,42 +2325,43 @@ private:
       if (!encode(pp[1])) [[unlikely]]
         return error("cannot encode value", pp[1]);
     }
-    if (!enif_is_empty_list(m_env, t)) [[unlikely]]
+    if (!B::is_empty_list(m_env, t)) [[unlikely]]
       return error("improper list", t);
     m_out.push('}');
     return true;
   }
 
-  bool encode_atom_key(ERL_NIF_TERM term) {
+  bool encode_atom_key(Term term) {
     // Object keys are always strings, even for atoms like `true`, `false`, or
     // `nil`. Treat them as names rather than raw JSON literals so the output is
     // always a valid quoted JSON object member.
     unsigned len = 0;
-    if (!enif_get_atom_length(m_env, term, &len, ERL_NIF_LATIN1)) [[unlikely]]
+    if (!B::get_atom_length(m_env, term, &len)) [[unlikely]]
       return error("cannot convert atom to string", term);
 
     if (len + 1 > sizeof(m_atom_buf)) {
       char* tmp = static_cast<char*>(malloc(len + 1));
       if (!tmp) return error("cannot convert atom to string", term);
-      enif_get_atom(m_env, term, tmp, len + 1, ERL_NIF_LATIN1);
+      B::get_atom(m_env, term, tmp, len + 1);
       bool ok = append_escaped_latin1_atom(tmp, len);
       free(tmp);
       return ok;
     }
 
-    enif_get_atom(m_env, term, m_atom_buf, sizeof(m_atom_buf), ERL_NIF_LATIN1);
+    B::get_atom(m_env, term, m_atom_buf, sizeof(m_atom_buf));
     return append_escaped_latin1_atom(m_atom_buf, len);
   }
 
   // Atoms are immediate terms, so comparing the words is the same as
-  // enif_is_identical, without a call into the VM for each comparison.
-  bool encode_atom(ERL_NIF_TERM term) {
-    if (term == m_opts.null_term) { m_out.push("null", 4); return true; }
-    if (term == AM_TRUE)  { m_out.push("true",  4); return true; }
-    if (term == AM_FALSE) { m_out.push("false", 5); return true; }
-    if (term == AM_NIL)   { m_out.push("null",  4); return true; }
+  // backend identity, without a call into the VM for each comparison.
+  bool encode_atom(Term term) {
+    const uintptr_t w = B::term_word(term);
+    if (w == B::term_word(m_opts.null_term)) { m_out.push("null", 4); return true; }
+    if (w == B::term_word(B::am_true()))  { m_out.push("true",  4); return true; }
+    if (w == B::term_word(B::am_false())) { m_out.push("false", 5); return true; }
+    if (w == B::term_word(B::am_nil()))   { m_out.push("null",  4); return true; }
     unsigned len = 0;
-    if (!enif_get_atom_length(m_env, term, &len, ERL_NIF_LATIN1)) [[unlikely]]
+    if (!B::get_atom_length(m_env, term, &len)) [[unlikely]]
       return error("cannot convert atom to string", term);
 
     if (len + 1 > sizeof(m_atom_buf)) [[unlikely]] {
@@ -2452,18 +2369,18 @@ private:
 
       SmartPtr tmp(static_cast<char*>(malloc(len + 1)), &free);
       if (!tmp) return error("cannot convert atom to string", term);
-      enif_get_atom(m_env, term, tmp.get(), len + 1, ERL_NIF_LATIN1);
+      B::get_atom(m_env, term, tmp.get(), len + 1);
       return append_escaped_latin1_atom(tmp.get(), len);
     }
 
-    enif_get_atom(m_env, term, m_atom_buf, sizeof(m_atom_buf), ERL_NIF_LATIN1);
+    B::get_atom(m_env, term, m_atom_buf, sizeof(m_atom_buf));
     return append_escaped_latin1_atom(m_atom_buf, len);
   }
 
   // Each nesting level reports failure through here as the error unwinds.
   // Keep the first (innermost) error, so the real cause survives the unwind.
   template <int N>
-  bool error(const char (&err)[N], ERL_NIF_TERM term) {
+  bool error(const char (&err)[N], Term term) {
     if (!m_err) {
       m_err = err;
       m_err_term = term;
@@ -2471,5 +2388,6 @@ private:
     return false;
   }
 };
+
 
 } // namespace glz

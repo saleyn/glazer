@@ -8,7 +8,7 @@
 // the output or the return value.
 //
 // Build and run (any sanitizer setting works):
-//   g++ -std=c++2b -O2 -I.. -I<erts>/include tail_page_test.cpp ../glazer_atoms.cpp -o tail_page_test
+//   g++ -std=c++2b -O2 -I../core -I<erts>/include tail_page_test.cpp ../glazer_atoms_nif.cpp -o tail_page_test
 //   ./tail_page_test
 #include "glazer_json.hpp"
 
