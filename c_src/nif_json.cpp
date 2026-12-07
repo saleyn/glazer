@@ -8,9 +8,10 @@
 
 #include <erl_nif.h>
 
+#include "glazer_nif_types.hpp"
 #include "glazer_nif_api.hpp"
 #include "glazer_json_format.hpp"
-#include "glazer_atoms.hpp"
+#include "glazer_atoms_nif.hpp"
 #include "glazer_bigint.hpp"
 #include "glazer_json.hpp"
 
@@ -72,7 +73,7 @@ ERL_NIF_TERM nif_json_try_decode(ErlNifEnv* env, int argc, const ERL_NIF_TERM ar
     return enif_make_badarg(env);
   }
   return enif_schedule_nif(env, "glazer_json_try_decode", ERL_NIF_DIRTY_JOB_CPU_BOUND,
-                           nif_json_try_decode_dirty, 2, sched_argv);
+                           nif_guard<nif_json_try_decode_dirty>, 2, sched_argv);
 }
 
 //-----------------------------------------------------------------------------
@@ -146,7 +147,7 @@ static ERL_NIF_TERM do_json_try_encode(ErlNifEnv* env, int argc, const ERL_NIF_T
   if (!enc.encode(argv[0])) [[unlikely]]
     return enc.budget_exceeded()
       ? enif_schedule_nif(env, "glazer_json_try_encode", ERL_NIF_DIRTY_JOB_CPU_BOUND,
-                          nif_json_try_encode_dirty, argc, argv)
+                          nif_guard<nif_json_try_encode_dirty>, argc, argv)
       : enif_make_tuple2(env, AM_ERROR,
           enif_make_tuple2(env, AM_ENCODE_ERROR,
             enif_make_tuple2(env, make_binary(env, std::string_view(enc.err())), enc.err_term())));
@@ -177,6 +178,19 @@ ERL_NIF_TERM nif_json_try_encode(ErlNifEnv* env, int argc, const ERL_NIF_TERM ar
 // NIF: json_encode
 //-----------------------------------------------------------------------------
 
+// Output size of the previous json_encode on this thread. It sizes the first
+// allocation, so most outputs are written without a resize.
+thread_local size_t s_encode_hint = 0;
+
+// OutBuf resize hook: grows the binary the encoder writes into.
+static char* encode_binary_resize(void* ctx, size_t cap)
+{
+  auto* bin = static_cast<ErlNifBinary*>(ctx);
+  if (!enif_realloc_binary(bin, cap)) [[unlikely]]
+    return nullptr;
+  return reinterpret_cast<char*>(bin->data);
+}
+
 static ERL_NIF_TERM do_json_encode(ErlNifEnv* env, int argc, const ERL_NIF_TERM argv[], size_t budget)
 {
   JSONEncodeOpts opts;
@@ -184,36 +198,55 @@ static ERL_NIF_TERM do_json_encode(ErlNifEnv* env, int argc, const ERL_NIF_TERM 
   if (argc == 2 && (!enif_is_list(env, argv[1]) || !parse_encode_opts(env, argv[1], opts))) [[unlikely]]
     return enif_make_badarg(env);
 
+  // The encoder writes straight into an Erlang binary, so the result is returned
+  // without a copy. The binary is released on every path that does not return it.
+  ErlNifBinary bin;
+  const size_t hint = s_encode_hint ? s_encode_hint : 4096;
+  if (!enif_alloc_binary(hint, &bin)) [[unlikely]]
+    return enif_raise_exception(env,
+      enif_make_tuple2(env, AM_ENCODE_ERROR,
+        enif_make_tuple2(env, make_binary(env, std::string_view("out of memory")), am_null)));
+
   try {
     // The size is measured while encoding: the normal run stops once the output
     // passes the budget and reruns on a dirty scheduler, which encodes without
-    // a separate size pass. The buffer is thread-local, so it keeps its capacity.
-    thread_local OutBuf out;
-    out.clear();
+    // a separate size pass.
+    OutBuf out;
+    out.attach(reinterpret_cast<char*>(bin.data), bin.size, &bin, encode_binary_resize);
 
     JSONEncoder enc{env, opts, out};
     enc.set_budget(budget);
     if (!enc.encode(argv[0])) [[unlikely]] {
+      enif_release_binary(&bin);
       if (enc.budget_exceeded())
         return enif_schedule_nif(env, "glazer_json_encode", ERL_NIF_DIRTY_JOB_CPU_BOUND,
-                                 nif_json_encode_dirty, argc, argv);
+                                 nif_guard<nif_json_encode_dirty>, argc, argv);
       return enif_raise_exception(env,
         enif_make_tuple2(env, AM_ENCODE_ERROR,
           enif_make_tuple2(env, make_binary(env, std::string_view(enc.err())), enc.err_term())));
     }
 
+    const size_t n = out.view().size();
     if (!opts.pretty) {
-      update_reduction_count(env, out.view().size());
-      return make_binary(env, out.view());
+      // Keep slack so the next call does not grow the buffer near the end.
+      s_encode_hint = n + n / 8 + 256;
+      update_reduction_count(env, n);
+      // Give back the unused tail of the buffer. If the shrink fails the binary
+      // keeps its larger size, so return a sub-binary of the first n bytes.
+      if (!enif_realloc_binary(&bin, n)) [[unlikely]]
+        return enif_make_sub_binary(env, enif_make_binary(env, &bin), 0, n);
+      return enif_make_binary(env, &bin);
     }
 
     auto pretty_out = glz::prettify_json(out.view());
+    enif_release_binary(&bin);
     update_reduction_count(env, pretty_out.size());
     return make_binary(env, pretty_out);
   } catch (const OutOfMemory& e) {
+    enif_release_binary(&bin);
     return enif_raise_exception(env,
       enif_make_tuple2(env, AM_ENCODE_ERROR,
-        enif_make_tuple2(env, make_binary(env, std::string_view("out of memory")), am_null)));
+        enif_make_tuple2(env, make_binary(env, std::string_view("out of memory")), make_binary(env, where(e.loc())))));
   }
 }
 
@@ -257,7 +290,7 @@ static ERL_NIF_TERM do_json_encode_ndjson(ErlNifEnv* env, int argc, const ERL_NI
       if (!enc.encode(head)) [[unlikely]] {
         if (enc.budget_exceeded())
           return enif_schedule_nif(env, "glazer_json_encode_ndjson", ERL_NIF_DIRTY_JOB_CPU_BOUND,
-                                   nif_json_encode_ndjson_dirty, argc, argv);
+                                   nif_guard<nif_json_encode_ndjson_dirty>, argc, argv);
         return enif_raise_exception(env,
           enif_make_tuple2(env, AM_ENCODE_ERROR,
             enif_make_tuple2(env, make_binary(env, std::string_view(enc.err())), enc.err_term())));
@@ -274,7 +307,7 @@ static ERL_NIF_TERM do_json_encode_ndjson(ErlNifEnv* env, int argc, const ERL_NI
   } catch (const OutOfMemory& e) {
     return enif_raise_exception(env,
       enif_make_tuple2(env, AM_ENCODE_ERROR,
-        enif_make_tuple2(env, make_binary(env, std::string_view("out of memory")), am_null)));
+        enif_make_tuple2(env, make_binary(env, std::string_view("out of memory")), make_binary(env, where(e.loc())))));
   }
 }
 
@@ -329,7 +362,7 @@ ERL_NIF_TERM nif_json_minify(ErlNifEnv* env, int argc, const ERL_NIF_TERM argv[]
     return enif_make_badarg(env);
   }
   return enif_schedule_nif(env, "glazer_json_minify", ERL_NIF_DIRTY_JOB_CPU_BOUND,
-                           nif_json_minify_dirty, 1, sched_argv);
+                           nif_guard<nif_json_minify_dirty>, 1, sched_argv);
 }
 
 static ERL_NIF_TERM do_json_prettify(ErlNifEnv* env, const ErlNifBinary& bin)
@@ -366,7 +399,7 @@ ERL_NIF_TERM nif_json_prettify(ErlNifEnv* env, int argc, const ERL_NIF_TERM argv
     return enif_make_badarg(env);
   }
   return enif_schedule_nif(env, "glazer_json_prettify", ERL_NIF_DIRTY_JOB_CPU_BOUND,
-                           nif_json_prettify_dirty, 1, sched_argv);
+                           nif_guard<nif_json_prettify_dirty>, 1, sched_argv);
 }
 
 //-----------------------------------------------------------------------------

@@ -8,12 +8,58 @@
 
 #include <erl_nif.h>
 
+#include "glazer_nif_types.hpp"
 #include "glazer_nif_api.hpp"
-#include "glazer_atoms.hpp"
+#include "glazer_atoms_nif.hpp"
 #include "glazer_bigint.hpp"
 #include "glazer_yaml.hpp"
 
 namespace glz {
+
+// NIF instantiations of the YAML core, and the NIF option parsers.
+using YAMLDecodeOpts = YAMLDecodeOptsT<NifTerm>;
+using YAMLEncodeOpts = YAMLEncodeOptsT<NifTerm>;
+using YAMLDecoder    = YAMLDecoderT<NifTerm>;
+using YAMLEncoder    = YAMLEncoderT<NifTerm>;
+
+inline bool parse_yaml_decode_opts(ErlNifEnv* env, ERL_NIF_TERM list, YAMLDecodeOpts& opts)
+{
+  ERL_NIF_TERM head, tail = list;
+  while (enif_get_list_cell(env, tail, &head, &tail)) {
+    if      (enif_is_identical(head, AM_USE_NIL))        opts.null_term      = AM_NIL;
+    else if (enif_is_identical(head, AM_YAML_1_1_BOOLS)) opts.yaml_1_1_bools = true;
+    else if (enif_is_identical(head, AM_COPY_STRINGS))   opts.copy_strings   = true;
+    else {
+      int arity; const ERL_NIF_TERM* tp;
+      if (enif_get_tuple(env, head, &arity, &tp) && arity == 2) {
+        if (enif_is_identical(tp[0], AM_NULL_TERM) && enif_is_atom(env, tp[1]))
+          opts.null_term = tp[1];
+        else if (enif_is_identical(tp[0], AM_KEYS)) {
+          if      (enif_is_identical(tp[1], AM_ATOM))          opts.hdr_atom = true;
+          else if (enif_is_identical(tp[1], AM_EXISTING_ATOM)) opts.hdr_existing_atom = true;
+          else if (enif_is_identical(tp[1], AM_LABEL_BINARY))        { opts.hdr_atom = false; opts.hdr_existing_atom = false; }
+        }
+      }
+    }
+  }
+  return true;
+}
+
+inline bool parse_yaml_encode_opts(ErlNifEnv* env, ERL_NIF_TERM list, YAMLEncodeOpts& opts)
+{
+  ERL_NIF_TERM head, tail = list;
+  while (enif_get_list_cell(env, tail, &head, &tail)) {
+    if (enif_is_identical(head, AM_USE_NIL)) opts.null_term = AM_NIL;
+    else {
+      int arity; const ERL_NIF_TERM* tp;
+      if (enif_get_tuple(env, head, &arity, &tp) && arity == 2)
+        if (enif_is_identical(tp[0], AM_NULL_TERM) && enif_is_atom(env, tp[1]))
+          opts.null_term = tp[1];
+    }
+  }
+  return true;
+}
+
 // NIF: yaml_decode
 //-----------------------------------------------------------------------------
 
@@ -65,7 +111,7 @@ ERL_NIF_TERM nif_yaml_try_decode(ErlNifEnv* env, int argc, const ERL_NIF_TERM ar
     return enif_make_badarg(env);
   }
   return enif_schedule_nif(env, "glazer_yaml_decode", ERL_NIF_DIRTY_JOB_CPU_BOUND,
-                           nif_yaml_try_decode_dirty, 2, sched_argv);
+                           nif_guard<nif_yaml_try_decode_dirty>, 2, sched_argv);
 }
 
 //-----------------------------------------------------------------------------
@@ -90,7 +136,7 @@ static ERL_NIF_TERM do_yaml_encode(ErlNifEnv* env, int argc, const ERL_NIF_TERM 
     if (!enc.encode(argv[0])) [[unlikely]] {
       if (enc.budget_exceeded())
         return enif_schedule_nif(env, "glazer_yaml_encode", ERL_NIF_DIRTY_JOB_CPU_BOUND,
-                                 nif_yaml_encode_dirty, argc, argv);
+                                 nif_guard<nif_yaml_encode_dirty>, argc, argv);
       if (enc.err())
         return enif_raise_exception(env,
           enif_make_tuple2(env, AM_ENCODE_ERROR,
@@ -103,7 +149,7 @@ static ERL_NIF_TERM do_yaml_encode(ErlNifEnv* env, int argc, const ERL_NIF_TERM 
   } catch (const OutOfMemory& e) {
     return enif_raise_exception(env,
       enif_make_tuple2(env, AM_ENCODE_ERROR,
-        enif_make_tuple2(env, make_binary(env, std::string_view("out of memory")), am_null)));
+        enif_make_tuple2(env, make_binary(env, std::string_view("out of memory")), make_binary(env, where(e.loc())))));
   }
 }
 

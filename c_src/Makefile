@@ -11,7 +11,7 @@ COMPILE  := $(if $(REBAR_BARE_COMPILER_OUTPUT_DIR),bare compile --paths $(patsub
 # change to (say) the CSV code rebuilds only that unit, and the units compile
 # in parallel with make -j. The JSON hot path stays together in nif_json.cpp.
 SRCS     := glazer_nif.cpp nif_json.cpp nif_yaml.cpp nif_csv.cpp nif_jq.cpp \
-            nif_schema.cpp glazer_atoms.cpp
+            nif_schema.cpp glazer_atoms_nif.cpp
 
 OBJ      := $(patsubst %.cpp,$(OBJ_DIR)/%.o,$(SRCS))
 
@@ -32,7 +32,7 @@ ERL_EI_LIB       := $(shell erl -noshell -noinput \
   -eval "io:format(\"~ts\",[code:lib_dir(erl_interface,lib)]),halt(0).")
 
 CXXFLAGS := -std=c++2b -fPIC -Wall -finline-functions -fvisibility=hidden \
-            -I$(ERL_ERTS_INCLUDE) -I$(ERL_EI_INCLUDE) -I.
+            -I$(ERL_ERTS_INCLUDE) -I$(ERL_EI_INCLUDE) -I. -Icore
 
 # Detect compiler family for LTO flags and PGO format.
 # AppleClang uses ld64 which handles thin-LTO natively — no -fuse-ld=lld.
@@ -79,14 +79,14 @@ endif
 HASH    := \#
 HAVE_JQ := $(shell pkg-config --exists jq 2>/dev/null && echo 1 || \
   (printf '$(HASH)include <jq.h>\nint main(){jq_init();return 0;}\n' | \
-   $(CXX) -xc++ - -o /dev/null >/dev/null 2>&1 && echo 1 || echo 0))
+   $(CXX) -xc++ -fsyntax-only - >/dev/null 2>&1 && echo 1 || echo 0))
 ifeq ($(HAVE_JQ),1)
   CXXFLAGS += -DGLAZER_HAVE_JQ
-  # Note: NO linking! (-ljq is omitted; jq is loaded at runtime via dlopen in glazer_jq_loader.hpp)
+  # Note: NO linking! (-ljq is omitted; jq is loaded at runtime via dlopen in core/glazer_jq_loader.hpp)
 endif
 
 # Optional PCRE2 (schema regular expressions). Without it, glazer_regex.hpp
-# uses the SRELL header fetched into vendors/srell.
+# uses the SRELL header fetched into core/vendors/srell.
 #
 # For precompiled NIFs (release builds), statically link PCRE2 to avoid runtime
 # dependency on system libpcre2-8.so. For dev/test builds, use dynamic linking.
@@ -115,11 +115,11 @@ endif
 # SRELL: header-only regex fallback (glazer_regex.hpp), used only when PCRE2 is
 # not installed. Fetched from GitHub at a pinned commit and checked against a
 # SHA-256 digest. The downloaded header is not stored in git; see
-# vendors/README.md.
+# core/vendors/README.md.
 SRELL_COMMIT   := c3bcf40
 SRELL_HDR_SHA  := c3bc022d72e3b984a222e0d84ee50473532dd9a9b2d93d3f77bf07d4c8e81b39
 SRELL_URL      := https://raw.githubusercontent.com/upa-url/srell/$(SRELL_COMMIT)/srell-src
-SRELL_DIR      := vendors
+SRELL_DIR      := core/vendors
 SRELL_HDR      := $(SRELL_DIR)/srell.hpp
 SHA256SUM      := $(shell command -v sha256sum >/dev/null 2>&1 && echo sha256sum || echo shasum -a 256)
 ifeq ($(HAVE_PCRE2),1)
@@ -127,7 +127,6 @@ ifeq ($(HAVE_PCRE2),1)
 else
   SRELL_DEPS := $(SRELL_HDR)
 endif
-
 
 # Profile-Guided Optimisation (PGO) — lets the compiler use real branch
 # frequencies and call counts to lay out hot paths, inline more aggressively,
@@ -273,7 +272,7 @@ optimize:
 	  $(MAKE) PRIV_DIR=$(PRIV_DIR) OBJ_DIR=$(OBJ_DIR) OPTIMIZE=0 PGO=generate all; \
 	  if [ -z "$$REBAR_BUILD_DIR" ]; then cd $(BASEDIR) && SKIP_NIF_RECOMPILE=1 REBAR_BARE_COMPILER_OUTPUT_DIR=$(REBAR_BARE_COMPILER_OUTPUT_DIR) $(REBAR) $(COMPILE); fi; \
 	  echo "===> PGO step 2/3: collect profile data"; \
-	  ERL_LIBS= REBAR_BARE_COMPILER_OUTPUT_DIR=$(if $(filter /%,$(REBAR_BARE_COMPILER_OUTPUT_DIR)),$(REBAR_BARE_COMPILER_OUTPUT_DIR),$(BASEDIR)/$(REBAR_BARE_COMPILER_OUTPUT_DIR)) escript $(BASEDIR)/bin/pgo-profile.es; \
+	  ERL_LIBS= $(if $(REBAR_BARE_COMPILER_OUTPUT_DIR),REBAR_BARE_COMPILER_OUTPUT_DIR=$(if $(filter /%,$(REBAR_BARE_COMPILER_OUTPUT_DIR)),$(REBAR_BARE_COMPILER_OUTPUT_DIR),$(BASEDIR)/$(REBAR_BARE_COMPILER_OUTPUT_DIR))) escript $(BASEDIR)/bin/pgo-profile.es; \
 	  if [ -n "$(IS_CLANG)" ]; then \
 	    echo "===> PGO step 2b/3: merge clang profile data ($(LLVM_PROFDATA))"; \
 	    if [ -f "$(PGO_DIR)/default.profdata" ]; then \
@@ -346,7 +345,7 @@ info:
   fi
 
 $(TARGET): $(OBJ) | $(PRIV_DIR)
-	@[ -n $(HAVE_JQ) ] && echo "===> Building glazer with jq support" || true
+	@[ "$(HAVE_JQ)" = 1 ] && echo "===> Building glazer with jq support" || true
 	@[ $(HAVE_PCRE2) = 1 ] && echo "===> Schema regex: PCRE2" || echo "===> Schema regex: SRELL (PCRE2 not found)"
 	$(if $(VERBOSE),,@echo "  LINK    $(notdir $@)")
 	$(if $(VERBOSE),,@)$(CXX) $(OBJ) $(LDFLAGS) -o $@
@@ -356,7 +355,8 @@ $(TARGET): $(OBJ) | $(PRIV_DIR)
 # Note: GCC writes .gcda files under a path derived from the source file's
 # absolute path, so the layout inside $(PGO_DIR) is nested.  This is harmless:
 # GCC searches $(PGO_DIR) recursively on -fprofile-use, and clean wipes the tree.
-$(OBJ_DIR)/%.o: %.cpp $(wildcard *.hpp) $(wildcard *.hxx) $(wildcard vendors/*.hpp) $(SRELL_DEPS) $(if $(filter use,$(PGO)),force) \
+$(OBJ_DIR)/%.o: %.cpp $(wildcard *.hpp) $(wildcard *.hxx) $(wildcard core/*.hpp) $(wildcard core/*.hxx) \
+        $(wildcard core/vendors/*.hpp) $(SRELL_DEPS) $(if $(filter use,$(PGO)),force) \
         $(OPT_STAMP) | $(OBJ_DIR) $(if $(filter generate use,$(PGO)),$(PGO_DIR))
 	$(if $(VERBOSE),,@echo "  CXX     $<")
 	$(if $(VERBOSE),,@)$(CXX) $(CXXFLAGS) -c $< -o $@
@@ -384,11 +384,11 @@ $(SRELL_HDR):
 	  { rm -f $(SRELL_HDR).part; echo "Error: SRELL header checksum mismatch"; exit 1; }
 	mv $(SRELL_HDR).part $(SRELL_HDR)
 
-# Download a tagged release of fast_float.h into c_src/vendors/glazer_atof.hpp. Not part of
+# Download a tagged release of fast_float.h into c_src/core/vendors/glazer_atof.hpp. Not part of
 # the build: the NIF still includes the vendored fast_float.hpp.
 # Usage: make -C c_src fast-float                        (latest release)
 #        make -C c_src fast-float FAST_FLOAT_TAG=v8.3.3  (pin a tag)
-FAST_FLOAT_OUT  := $(CURDIR)/vendors/glazer_atof.hpp
+FAST_FLOAT_OUT  := $(CURDIR)/core/vendors/glazer_atof.hpp
 FAST_FLOAT_REPO ?= https://github.com/fastfloat/fast_float
 FAST_FLOAT_TAG  ?=
 
@@ -398,15 +398,18 @@ fast-float: $(FAST_FLOAT_OUT)
 fast-float-check:
 	@command -v curl >/dev/null 2>&1 || { echo "Error: curl is required to fetch fast_float"; exit 1; }
 	@tag="$(FAST_FLOAT_TAG)"; \
-	if [ -z "$$tag" ]; then \
+	if [ -z "$$tag" ]; then   \
 	  tag=$$(curl -fsSLI -o /dev/null -w '%{url_effective}' $(FAST_FLOAT_REPO)/releases/latest | sed 's|.*/releases/tag/||'); \
 	fi; \
-	case "$$tag" in v[0-9]*) ;; *) echo "Error: could not resolve a fast_float release tag (got '$$tag')"; exit 1;; esac; \
+	case "$$tag" in \
+    v[0-9]*) ;;   \
+    *) echo "Error: could not resolve a fast_float release tag (got '$$tag')"; exit 1;; \
+  esac; \
 	echo "===> fetching fast_float $$tag"; \
 	curl -fsSL -o $(FAST_FLOAT_OUT).part "$(FAST_FLOAT_REPO)/releases/download/$$tag/fast_float.h" || \
 	  { rm -f $(FAST_FLOAT_OUT).part; echo "Error: download of fast_float $$tag failed"; exit 1; }; \
 	echo "// fast_float.h $$tag" > $(FAST_FLOAT_OUT); \
-	cat $(FAST_FLOAT_OUT).part >> $(FAST_FLOAT_OUT); \
+	cat $(FAST_FLOAT_OUT).part  >> $(FAST_FLOAT_OUT); \
 	rm -f $(FAST_FLOAT_OUT).part; \
 	sed -i -e 's/^namespace fast_float {/namespace glz::fp {/' \
 	       -e 's|^} // namespace fast_float$$|} // namespace glz::fp|' \

@@ -53,6 +53,8 @@
 //-----------------------------------------------------------------------------
 #pragma once
 
+#include <memory>
+#include <source_location>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -70,28 +72,63 @@
 
 namespace glz {
 
+// The message is what callers see; loc() is the throw site, for diagnostics.
 struct SchemaRegexError : std::runtime_error {
-  using std::runtime_error::runtime_error;
+  explicit SchemaRegexError(const std::string&          msg,
+                            const std::source_location& l = std::source_location::current())
+    : std::runtime_error(msg), m_loc(l) {}
+
+  const std::source_location& loc()  const noexcept { return m_loc; }
+private:
+  std::source_location m_loc;
 };
 
 // ECMA-262 accepts General_Category value names (\p{Letter}); the engines take
 // the short names (\p{L}). Translate the long names; other text is untouched.
 inline std::string ecma_to_short_properties(const std::string& pattern) {
   static const std::unordered_map<std::string, std::string> aliases = {
-    {"Letter", "L"}, {"Cased_Letter", "LC"}, {"Uppercase_Letter", "Lu"},
-    {"Lowercase_Letter", "Ll"}, {"Titlecase_Letter", "Lt"}, {"Modifier_Letter", "Lm"},
-    {"Other_Letter", "Lo"}, {"Mark", "M"}, {"Combining_Mark", "M"},
-    {"Nonspacing_Mark", "Mn"}, {"Spacing_Mark", "Mc"}, {"Enclosing_Mark", "Me"},
-    {"Number", "N"}, {"Decimal_Number", "Nd"}, {"Digit", "Nd"}, {"Letter_Number", "Nl"},
-    {"Other_Number", "No"}, {"Punctuation", "P"}, {"punct", "P"},
-    {"Connector_Punctuation", "Pc"}, {"Dash_Punctuation", "Pd"},
-    {"Open_Punctuation", "Ps"}, {"Close_Punctuation", "Pe"},
-    {"Initial_Punctuation", "Pi"}, {"Final_Punctuation", "Pf"},
-    {"Other_Punctuation", "Po"}, {"Symbol", "S"}, {"Math_Symbol", "Sm"},
-    {"Currency_Symbol", "Sc"}, {"Modifier_Symbol", "Sk"}, {"Other_Symbol", "So"},
-    {"Separator", "Z"}, {"Space_Separator", "Zs"}, {"Line_Separator", "Zl"},
-    {"Paragraph_Separator", "Zp"}, {"Other", "C"}, {"Control", "Cc"}, {"cntrl", "Cc"},
-    {"Format", "Cf"}, {"Surrogate", "Cs"}, {"Private_Use", "Co"}, {"Unassigned", "Cn"},
+    {"Cased_Letter",          "LC"},
+    {"Close_Punctuation",     "Pe"},
+    {"cntrl",                 "Cc"},
+    {"Combining_Mark",        "M"},
+    {"Connector_Punctuation", "Pc"},
+    {"Control",               "Cc"},
+    {"Currency_Symbol",       "Sc"},
+    {"Dash_Punctuation",      "Pd"},
+    {"Decimal_Number",        "Nd"},
+    {"Digit",                 "Nd"},
+    {"Enclosing_Mark",        "Me"},
+    {"Final_Punctuation",     "Pf"},
+    {"Format",                "Cf"},
+    {"Initial_Punctuation",   "Pi"},
+    {"Letter_Number",         "Nl"},
+    {"Letter",                "L"},
+    {"Line_Separator",        "Zl"},
+    {"Lowercase_Letter",      "Ll"},
+    {"Mark",                  "M"},
+    {"Math_Symbol",           "Sm"},
+    {"Modifier_Letter",       "Lm"},
+    {"Modifier_Symbol",       "Sk"},
+    {"Nonspacing_Mark",       "Mn"},
+    {"Number",                "N"},
+    {"Open_Punctuation",      "Ps"},
+    {"Other_Letter",          "Lo"},
+    {"Other_Number",          "No"},
+    {"Other_Punctuation",     "Po"},
+    {"Other_Symbol",          "So"},
+    {"Other",                 "C"},
+    {"Paragraph_Separator",   "Zp"},
+    {"Private_Use",           "Co"},
+    {"punct",                 "P"},
+    {"Punctuation",           "P"},
+    {"Separator",             "Z"},
+    {"Space_Separator",       "Zs"},
+    {"Spacing_Mark",          "Mc"},
+    {"Surrogate",             "Cs"},
+    {"Symbol",                "S"},
+    {"Titlecase_Letter",      "Lt"},
+    {"Unassigned",            "Cn"},
+    {"Uppercase_Letter",      "Lu"},
   };
 
   std::string out;
@@ -222,8 +259,11 @@ public:
     Full      // must match the whole text (format semantics)
   };
 
-  // Throws SchemaRegexError when the pattern is invalid
-  explicit SchemaRegex(const std::string& pattern, Mode mode = Mode::Search);
+  // Returns nullptr and sets `error` when the pattern is invalid. The PCRE2
+  // build reports this without throwing; the SRELL build catches the exception
+  // its engine throws, so callers never see SchemaRegexError from here.
+  static std::unique_ptr<SchemaRegex> create(const std::string& pattern, std::string& error,
+                                             Mode mode = Mode::Search);
   ~SchemaRegex();
 
   SchemaRegex(const SchemaRegex&) = delete;
@@ -240,39 +280,48 @@ public:
 
 private:
 #if defined(GLAZER_HAVE_PCRE2)
+  explicit SchemaRegex(pcre2_code_8* code) : m_code(code) {}
+
   pcre2_code_8* m_code = nullptr;
 #else
-  Mode m_mode;  // read by match(): SRELL distinguishes full from search matching
+  // Throws SchemaRegexError; only create() calls it
+  SchemaRegex(const std::string& pattern, Mode mode);
+
+  Mode            m_mode;  // read by match(): SRELL distinguishes full/search matching
   srell::u8cregex m_regex;
 #endif
 };
 
 #if defined(GLAZER_HAVE_PCRE2)
 
-inline SchemaRegex::SchemaRegex(const std::string& pattern, Mode mode) {
+inline std::unique_ptr<SchemaRegex> SchemaRegex::create(const std::string& pattern,
+                                                        std::string& error, Mode mode) {
   std::string translated = ecma_to_short_properties(pattern);
-  std::string source = (mode == Mode::Full) ? "\\A(?:" + translated + ")\\z" : translated;
-  int error = 0;
-  PCRE2_SIZE offset = 0;
-  m_code = pcre2_compile(reinterpret_cast<PCRE2_SPTR>(source.data()), source.size(),
-                         PCRE2_UTF, &error, &offset, nullptr);
-  if (m_code)   // JIT when the library has it; otherwise matching stays interpreted
-    pcre2_jit_compile(m_code, PCRE2_JIT_COMPLETE);
-  if (!m_code) {
+  std::string source     = (mode == Mode::Full) ? "\\A(?:" + translated + ")\\z" : translated;
+  int         code_error = 0;
+  PCRE2_SIZE  offset     = 0;
+  auto        code       = pcre2_compile(reinterpret_cast<PCRE2_SPTR>(source.data()),
+                                         source.size(), PCRE2_UTF, &code_error,
+                                         &offset, nullptr);
+  if (!code) [[unlikely]] {
     PCRE2_UCHAR message[256];
-    pcre2_get_error_message(error, message, sizeof(message));
-    throw SchemaRegexError(std::string(reinterpret_cast<const char*>(message)) +
-                           " at offset " + std::to_string(offset));
+    pcre2_get_error_message(code_error, message, sizeof(message));
+    error = std::string(reinterpret_cast<const char*>(message)) +
+            " at offset " + std::to_string(offset);
+    return nullptr;
   }
+  pcre2_jit_compile(code, PCRE2_JIT_COMPLETE);   // no-op when JIT is unavailable
+  return std::unique_ptr<SchemaRegex>(new SchemaRegex(code));
 }
 
 inline bool SchemaRegex::compiles(const std::string& pattern) {
   std::string translated = ecma_to_short_properties(pattern);
-  int error = 0;
-  PCRE2_SIZE offset = 0;
-  pcre2_code_8* code = pcre2_compile(reinterpret_cast<PCRE2_SPTR>(translated.data()),
-                                     translated.size(), PCRE2_UTF, &error, &offset, nullptr);
-  if (!code)
+  int         error      = 0;
+  PCRE2_SIZE  offset     = 0;
+  auto        code       = pcre2_compile(reinterpret_cast<PCRE2_SPTR>(translated.data()),
+                                         translated.size(), PCRE2_UTF, &error,
+                                         &offset, nullptr);
+  if (!code) [[unlikely]]
     return false;
   pcre2_code_free(code);
   return true;
@@ -289,7 +338,7 @@ inline RegexMatch SchemaRegex::match(std::string_view text) const {
   // still reports rc >= 0). Thread-local: compiled patterns are shared.
   struct Scratch {
     pcre2_match_data_8* data = pcre2_match_data_create(1, nullptr);
-    ~Scratch() { pcre2_match_data_free(data); }
+    ~Scratch()               { pcre2_match_data_free(data); }
   };
   static thread_local Scratch scratch;
 
@@ -311,8 +360,18 @@ inline const char* SchemaRegex::engine() { return "pcre2"; }
 inline SchemaRegex::SchemaRegex(const std::string& pattern, Mode mode) : m_mode(mode) {
   try {
     m_regex = srell::u8cregex(ecma_to_short_properties(pattern), srell::regex_constants::ECMAScript);
-  } catch (const std::exception& e) {
+  } catch (const srell::regex_error& e) {
     throw SchemaRegexError(e.what());
+  }
+}
+
+inline std::unique_ptr<SchemaRegex> SchemaRegex::create(const std::string& pattern,
+                                                        std::string& error, Mode mode) {
+  try {
+    return std::unique_ptr<SchemaRegex>(new SchemaRegex(pattern, mode));
+  } catch (const SchemaRegexError& e) {
+    error = e.what();
+    return nullptr;
   }
 }
 
@@ -320,7 +379,7 @@ inline bool SchemaRegex::compiles(const std::string& pattern) {
   try {
     srell::u8cregex regex(ecma_to_short_properties(pattern), srell::regex_constants::ECMAScript);
     return true;
-  } catch (const std::exception&) {
+  } catch (const srell::regex_error&) {
     return false;
   }
 }
@@ -334,7 +393,7 @@ inline RegexMatch SchemaRegex::match(std::string_view text) const {
     bool found = m_mode == Mode::Full ? srell::regex_match(first, last, m_regex)
                                       : srell::regex_search(first, last, m_regex);
     return {found ? RegexMatch::Status::Match : RegexMatch::Status::NoMatch, 0};
-  } catch (const std::exception&) {
+  } catch (const srell::regex_error&) {
     return {RegexMatch::Status::Error, -1};
   }
 }

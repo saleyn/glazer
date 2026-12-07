@@ -816,7 +816,11 @@ stream_eof(#stream_decoder{buffer = Buf, opts = Opts}) ->
       try decode(Buf, Opts) of
         Term -> {ok, [Term]}
       catch
-        error:Reason -> {error, Reason}
+        error:Reason:Stack ->
+          case glazer:is_internal_fault(Reason) of
+            true  -> erlang:raise(error, Reason, Stack);
+            false -> {error, Reason}
+          end
       end
   end.
 

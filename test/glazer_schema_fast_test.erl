@@ -253,11 +253,12 @@ json_malformed_test() ->
                  <<"\"abc">>, <<"{\"a\":1">>]),
   ok.
 
+%% Only a parse failure counts. Any other exception propagates and fails the test.
 raises(Fun) ->
   try Fun() of
     _ -> false
   catch
-    _:_ -> true
+    error:{parse_error, _} -> true
   end.
 
 %% The decoder accepts a leading zero ("01" is 1). The result must still equal

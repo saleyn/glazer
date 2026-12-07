@@ -17,8 +17,9 @@
 
 namespace glz {
 
-std::pair<bool, CompiledSchema> SchemaCompiler::compile(
-  ERL_NIF_TERM schema_term,
+template <class B>
+std::pair<bool, CompiledSchemaT<B>> SchemaCompilerT<B>::compile(
+  Term schema_term,
   std::string& error_msg
 ) {
   m_programs.clear();
@@ -40,12 +41,12 @@ std::pair<bool, CompiledSchema> SchemaCompiler::compile(
 
   if (!is_schema_term(schema_term)) {
     error_msg = "schema must be a map";
-    return {false, CompiledSchema{}};
+    return {false, CompiledSchemaT<B>{}};
   }
 
   m_root_term = schema_term;
   m_documents[""] = schema_term;
-  ERL_NIF_TERM root_id;
+  Term root_id;
   std::string root_doc;
   if (lookup_str(schema_term, "$id", root_id) && get_string(root_id, root_doc) &&
       !root_doc.empty() && root_doc[0] != '#') {
@@ -56,12 +57,12 @@ std::pair<bool, CompiledSchema> SchemaCompiler::compile(
   for (const auto& [uri, doc] : m_external) {
     if (!is_schema_term(doc)) {
       error_msg = StrBuf{"document must be a schema object: ", uri}.str();
-      return {false, CompiledSchema{}};
+      return {false, CompiledSchemaT<B>{}};
     }
     // A document served under a retrieval URL that declares its own $id is
     // known by that $id; the URL becomes an alias for it
     std::string canonical = uri;
-    ERL_NIF_TERM own;
+    Term own;
     std::string own_id;
     if (lookup_str(doc, "$id", own) && get_string(own, own_id) && !own_id.empty() && own_id[0] != '#')
       canonical = resolve_uri(uri, own_id.substr(0, own_id.find('#')));
@@ -82,7 +83,7 @@ std::pair<bool, CompiledSchema> SchemaCompiler::compile(
   new_program();
   m_skip_id = !root_doc.empty();   // the root's own $id is already in m_base
   if (!compile_into(0, schema_term, error_msg))
-    return {false, CompiledSchema{}};
+    return {false, CompiledSchemaT<B>{}};
 
   // Dynamic anchors are compiled only when a $dynamicRef names them. Compiling
   // one can reference further names, so iterate to a fixed point.
@@ -98,7 +99,7 @@ std::pair<bool, CompiledSchema> SchemaCompiler::compile(
         continue;
       size_t idx = 0;
       if (!compile_target(key, def.term, def.doc, idx, error_msg))
-        return {false, CompiledSchema{}};
+        return {false, CompiledSchemaT<B>{}};
       compiled.insert(key);
       anchor_programs.emplace_back(def, idx);
       progress = true;
@@ -106,7 +107,7 @@ std::pair<bool, CompiledSchema> SchemaCompiler::compile(
   }
 
   // Lay the programs out back to back; offsets resolve program indices
-  CompiledSchema result;
+  CompiledSchemaT<B> result;
   result.program_offsets.reserve(m_programs.size());
   for (const auto& program : m_programs) {
     result.program_offsets.push_back(result.bytecode.size());
@@ -123,14 +124,16 @@ std::pair<bool, CompiledSchema> SchemaCompiler::compile(
   return {true, std::move(result)};
 }
 
-size_t SchemaCompiler::new_program() {
+template <class B>
+size_t SchemaCompilerT<B>::new_program() {
   m_programs.emplace_back();
   m_program_docs.push_back(m_base);
   return m_programs.size() - 1;
 }
 
-bool SchemaCompiler::compile_program(
-  ERL_NIF_TERM schema_term,
+template <class B>
+bool SchemaCompilerT<B>::compile_program(
+  Term schema_term,
   size_t& index,
   std::string& error_msg
 ) {
@@ -138,9 +141,10 @@ bool SchemaCompiler::compile_program(
   return compile_into(index, schema_term, error_msg);
 }
 
-bool SchemaCompiler::compile_into(size_t index, ERL_NIF_TERM schema_term, std::string& error_msg) {
+template <class B>
+bool SchemaCompilerT<B>::compile_into(size_t index, Term schema_term, std::string& error_msg) {
   // A schema that declares its own $id is the root of that resource
-  ERL_NIF_TERM id_term;
+  Term id_term;
   std::string id;
   if (lookup_str(schema_term, "$id", id_term) && get_string(id_term, id) && !id.empty() && id[0] != '#')
     m_program_docs[index] = m_skip_id ? m_base : resolve_uri(m_base, id.substr(0, id.find('#')));
@@ -150,9 +154,9 @@ bool SchemaCompiler::compile_into(size_t index, ERL_NIF_TERM schema_term, std::s
   m_bytecode.clear();
 
   bool ok = true;
-  if (enif_is_identical(schema_term, AM_TRUE)) {
+  if (B::is_identical(schema_term, B::am_true())) {
     // true accepts everything: an empty program
-  } else if (enif_is_identical(schema_term, AM_FALSE)) {
+  } else if (B::is_identical(schema_term, B::am_false())) {
     // false accepts nothing: an empty anyOf always fails
     emit_opcode(SchemaOpcode::CHECK_ANY_OF);
     emit_varint(0);
@@ -168,7 +172,8 @@ bool SchemaCompiler::compile_into(size_t index, ERL_NIF_TERM schema_term, std::s
   return ok;
 }
 
-bool SchemaCompiler::compile_schema_term(ERL_NIF_TERM schema_term, std::string& error_msg) {
+template <class B>
+bool SchemaCompilerT<B>::compile_schema_term(Term schema_term, std::string& error_msg) {
   // An embedded resource ($id) starts a new base document for its keywords
   struct BaseScope {
     std::string& base;
@@ -176,7 +181,7 @@ bool SchemaCompiler::compile_schema_term(ERL_NIF_TERM schema_term, std::string& 
     BaseScope(std::string& b) : base(b), saved(b) {}
     ~BaseScope() { base = saved; }
   } base_scope(m_base);
-  ERL_NIF_TERM id_term;
+  Term id_term;
   std::string id;
   bool skip_id = m_skip_id;
   m_skip_id = false;
@@ -185,21 +190,21 @@ bool SchemaCompiler::compile_schema_term(ERL_NIF_TERM schema_term, std::string& 
 
   // unevaluated* must see the annotations of every applicator, so they are
   // compiled after the rest of this schema's keywords
-  ERL_NIF_TERM uneval_props = 0, uneval_items = 0;
+  Term uneval_props = B::none(), uneval_items = B::none();
 
-  auto iter_opt = MapIterator::create(m_env, schema_term);
+  auto iter_opt = B::MapIter::create(m_env, schema_term);
   if (!iter_opt) {
     error_msg = "failed to iterate schema map";
     return false;
   }
 
-  ERL_NIF_TERM key, value;
+  Term key, value;
   for (auto& iter = iter_opt.value(); iter.get_pair(&key, &value); iter.next()) {
     std::string kw;
     if (!get_string(key, kw)) {
       // A charlist key ("type") would never match the binary keyword, so the
       // keyword would be silently ignored. Reject it instead.
-      if (enif_is_list(m_env, key)) {
+      if (B::is_list(m_env, key)) {
         error_msg = "schema key must be a binary or atom, not a charlist";
         return false;
       }
@@ -311,9 +316,9 @@ bool SchemaCompiler::compile_schema_term(ERL_NIF_TERM schema_term, std::string& 
       case str_to_u64("if"): {
         if (!str_cmp_tail8(kw, "if")) break;
         // then/else only mean something alongside if; they are compiled here
-        ERL_NIF_TERM then_term = 0, else_term = 0;
-        lookup_keyword(schema_term, AM_THEN, "then", then_term);
-        lookup_keyword(schema_term, AM_ELSE, "else", else_term);
+        Term then_term = B::none(), else_term = B::none();
+        lookup_keyword(schema_term, B::am_then(), "then", then_term);
+        lookup_keyword(schema_term, B::am_else(), "else", else_term);
         if (!compile_if_then_else(value, then_term, else_term, error_msg)) return false;
         break;
       }
@@ -362,15 +367,16 @@ bool SchemaCompiler::compile_schema_term(ERL_NIF_TERM schema_term, std::string& 
     // Annotations (title, description, $schema, $defs, $dynamicAnchor, ...) carry no constraint
   }
 
-  if (uneval_props != 0 && !compile_unevaluated(SchemaOpcode::CHECK_UNEVALUATED_PROPERTIES, uneval_props, error_msg))
+  if (uneval_props && !compile_unevaluated(SchemaOpcode::CHECK_UNEVALUATED_PROPERTIES, uneval_props, error_msg))
     return false;
-  if (uneval_items != 0 && !compile_unevaluated(SchemaOpcode::CHECK_UNEVALUATED_ITEMS, uneval_items, error_msg))
+  if (uneval_items && !compile_unevaluated(SchemaOpcode::CHECK_UNEVALUATED_ITEMS, uneval_items, error_msg))
     return false;
 
   return true;
 }
 
-bool SchemaCompiler::type_mask_of(const std::string& type_str, uint8_t& type_mask) const {
+template <class B>
+bool SchemaCompilerT<B>::type_mask_of(const std::string& type_str, uint8_t& type_mask) const {
   switch (str_to_u64(type_str)) {
     case str_to_u64("null"):
       type_mask = static_cast<uint8_t>(JSONType::NULL_VAL);
@@ -399,18 +405,19 @@ bool SchemaCompiler::type_mask_of(const std::string& type_str, uint8_t& type_mas
   return false;
 }
 
-bool SchemaCompiler::compile_type(ERL_NIF_TERM type_term, std::string& error_msg) {
+template <class B>
+bool SchemaCompilerT<B>::compile_type(Term type_term, std::string& error_msg) {
   uint8_t type_mask = 0;
 
-  if (enif_is_list(m_env, type_term)) {
+  if (B::is_list(m_env, type_term)) {
     // "type": ["string", "null"] accepts any of the listed types
     unsigned int n = 0;
-    if (!enif_get_list_length(m_env, type_term, &n) || n == 0) {
+    if (!B::get_list_length(m_env, type_term, &n) || n == 0) {
       error_msg = "type array must not be empty";
       return false;
     }
-    ERL_NIF_TERM head, tail = type_term;
-    while (enif_get_list_cell(m_env, tail, &head, &tail)) {
+    Term head, tail = type_term;
+    while (B::get_list_cell(m_env, tail, &head, &tail)) {
       std::string name;
       uint8_t mask = 0;
       if (!get_string(head, name) || !type_mask_of(name, mask)) {
@@ -438,9 +445,10 @@ bool SchemaCompiler::compile_type(ERL_NIF_TERM type_term, std::string& error_msg
 }
 
 // A numeric keyword value: an exact integer (any size) or a double
-bool SchemaCompiler::get_number(ERL_NIF_TERM term, Number& out) {
+template <class B>
+bool SchemaCompilerT<B>::get_number(Term term, Number& out) {
   BigNum big;
-  if (BigNum::from_term(m_env, term, big)) {
+  if (BigNum::from_term<B>(m_env, term, big)) {
     out = make_integer(std::move(big));
     return true;
   }
@@ -453,12 +461,14 @@ bool SchemaCompiler::get_number(ERL_NIF_TERM term, Number& out) {
 }
 
 // Stores a number once and returns its index in the numbers table
-size_t SchemaCompiler::intern_number(Number value) {
+template <class B>
+size_t SchemaCompilerT<B>::intern_number(Number value) {
   m_numbers.push_back(std::move(value));
   return m_numbers.size() - 1;
 }
 
-bool SchemaCompiler::compile_number_keyword(SchemaOpcode op, ERL_NIF_TERM val_term,
+template <class B>
+bool SchemaCompilerT<B>::compile_number_keyword(SchemaOpcode op, Term val_term,
                                             const char* keyword, std::string& error_msg) {
   Number value;
   if (!get_number(val_term, value)) {
@@ -471,27 +481,33 @@ bool SchemaCompiler::compile_number_keyword(SchemaOpcode op, ERL_NIF_TERM val_te
   return true;
 }
 
-bool SchemaCompiler::compile_minimum(ERL_NIF_TERM val_term, std::string& error_msg) {
+template <class B>
+bool SchemaCompilerT<B>::compile_minimum(Term val_term, std::string& error_msg) {
   return compile_number_keyword(SchemaOpcode::CHECK_MINIMUM, val_term, "minimum", error_msg);
 }
 
-bool SchemaCompiler::compile_maximum(ERL_NIF_TERM val_term, std::string& error_msg) {
+template <class B>
+bool SchemaCompilerT<B>::compile_maximum(Term val_term, std::string& error_msg) {
   return compile_number_keyword(SchemaOpcode::CHECK_MAXIMUM, val_term, "maximum", error_msg);
 }
 
-bool SchemaCompiler::compile_exclusive_minimum(ERL_NIF_TERM val_term, std::string& error_msg) {
+template <class B>
+bool SchemaCompilerT<B>::compile_exclusive_minimum(Term val_term, std::string& error_msg) {
   return compile_number_keyword(SchemaOpcode::CHECK_EXCLUSIVE_MINIMUM, val_term, "exclusiveMinimum", error_msg);
 }
 
-bool SchemaCompiler::compile_exclusive_maximum(ERL_NIF_TERM val_term, std::string& error_msg) {
+template <class B>
+bool SchemaCompilerT<B>::compile_exclusive_maximum(Term val_term, std::string& error_msg) {
   return compile_number_keyword(SchemaOpcode::CHECK_EXCLUSIVE_MAXIMUM, val_term, "exclusiveMaximum", error_msg);
 }
 
-bool SchemaCompiler::compile_multiple_of(ERL_NIF_TERM val_term, std::string& error_msg) {
+template <class B>
+bool SchemaCompilerT<B>::compile_multiple_of(Term val_term, std::string& error_msg) {
   return compile_number_keyword(SchemaOpcode::CHECK_MULTIPLE_OF, val_term, "multipleOf", error_msg);
 }
 
-void SchemaCompiler::compile_min_length(ERL_NIF_TERM len_term) {
+template <class B>
+void SchemaCompilerT<B>::compile_min_length(Term len_term) {
   int64_t len;
   if (get_int64(len_term, len) && len >= 0) {
     emit_opcode(SchemaOpcode::CHECK_MIN_LENGTH);
@@ -500,7 +516,8 @@ void SchemaCompiler::compile_min_length(ERL_NIF_TERM len_term) {
   }
 }
 
-void SchemaCompiler::compile_max_length(ERL_NIF_TERM len_term) {
+template <class B>
+void SchemaCompilerT<B>::compile_max_length(Term len_term) {
   int64_t len;
   if (get_int64(len_term, len) && len >= 0) {
     emit_opcode(SchemaOpcode::CHECK_MAX_LENGTH);
@@ -509,7 +526,8 @@ void SchemaCompiler::compile_max_length(ERL_NIF_TERM len_term) {
   }
 }
 
-bool SchemaCompiler::intern_regex(const std::string& pattern_str, size_t& pattern_idx, std::string& error_msg) {
+template <class B>
+bool SchemaCompilerT<B>::intern_regex(const std::string& pattern_str, size_t& pattern_idx, std::string& error_msg) {
   auto it = m_pattern_cache.find(pattern_str);
   if (it != m_pattern_cache.end()) {
     pattern_idx = it->second;
@@ -524,19 +542,20 @@ bool SchemaCompiler::intern_regex(const std::string& pattern_str, size_t& patter
     return false;
   }
 #endif
-  try {
-    auto regex = std::make_unique<SchemaRegex>(pattern_str);
-    pattern_idx = m_patterns.size();
-    m_patterns.push_back(std::move(regex));
-    m_pattern_cache[pattern_str] = pattern_idx;
-    return true;
-  } catch (const SchemaRegexError& e) {
-    error_msg = StrBuf{"invalid regex pattern: ", e.what()}.str();
+  std::string regex_error;
+  auto regex = SchemaRegex::create(pattern_str, regex_error);
+  if (!regex) {
+    error_msg = StrBuf{"invalid regex pattern: ", regex_error}.str();
     return false;
   }
+  pattern_idx = m_patterns.size();
+  m_patterns.push_back(std::move(regex));
+  m_pattern_cache[pattern_str] = pattern_idx;
+  return true;
 }
 
-bool SchemaCompiler::compile_pattern(ERL_NIF_TERM pattern_term, std::string& error_msg) {
+template <class B>
+bool SchemaCompilerT<B>::compile_pattern(Term pattern_term, std::string& error_msg) {
   std::string pattern_str;
   if (!get_string(pattern_term, pattern_str)) {
     error_msg = "pattern must be a string";
@@ -551,7 +570,8 @@ bool SchemaCompiler::compile_pattern(ERL_NIF_TERM pattern_term, std::string& err
   return true;
 }
 
-void SchemaCompiler::compile_min_items(ERL_NIF_TERM len_term) {
+template <class B>
+void SchemaCompilerT<B>::compile_min_items(Term len_term) {
   int64_t len;
   if (get_int64(len_term, len) && len >= 0) {
     emit_opcode(SchemaOpcode::CHECK_MIN_ITEMS);
@@ -560,7 +580,8 @@ void SchemaCompiler::compile_min_items(ERL_NIF_TERM len_term) {
   }
 }
 
-void SchemaCompiler::compile_max_items(ERL_NIF_TERM len_term) {
+template <class B>
+void SchemaCompilerT<B>::compile_max_items(Term len_term) {
   int64_t len;
   if (get_int64(len_term, len) && len >= 0) {
     emit_opcode(SchemaOpcode::CHECK_MAX_ITEMS);
@@ -569,10 +590,11 @@ void SchemaCompiler::compile_max_items(ERL_NIF_TERM len_term) {
   }
 }
 
-void SchemaCompiler::compile_unique_items(ERL_NIF_TERM unique_term) {
+template <class B>
+void SchemaCompilerT<B>::compile_unique_items(Term unique_term) {
   char buf[16];
   std::string_view atom_sv;
-  if (atom_to_sv(m_env, unique_term, buf, sizeof(buf), atom_sv)) {
+  if (atom_to_sv<B>(m_env, unique_term, buf, sizeof(buf), atom_sv)) {
     if (atom_sv == "true") {
       emit_opcode(SchemaOpcode::CHECK_UNIQUE_ITEMS);
       ++m_total_constraints;
@@ -580,7 +602,8 @@ void SchemaCompiler::compile_unique_items(ERL_NIF_TERM unique_term) {
   }
 }
 
-void SchemaCompiler::compile_min_properties(ERL_NIF_TERM len_term) {
+template <class B>
+void SchemaCompilerT<B>::compile_min_properties(Term len_term) {
   int64_t len;
   if (get_int64(len_term, len) && len >= 0) {
     emit_opcode(SchemaOpcode::CHECK_MIN_PROPERTIES);
@@ -589,7 +612,8 @@ void SchemaCompiler::compile_min_properties(ERL_NIF_TERM len_term) {
   }
 }
 
-void SchemaCompiler::compile_max_properties(ERL_NIF_TERM len_term) {
+template <class B>
+void SchemaCompilerT<B>::compile_max_properties(Term len_term) {
   int64_t len;
   if (get_int64(len_term, len) && len >= 0) {
     emit_opcode(SchemaOpcode::CHECK_MAX_PROPERTIES);
@@ -598,15 +622,16 @@ void SchemaCompiler::compile_max_properties(ERL_NIF_TERM len_term) {
   }
 }
 
-bool SchemaCompiler::compile_required(ERL_NIF_TERM required_term, std::string& error_msg) {
-  if (!enif_is_list(m_env, required_term)) {
+template <class B>
+bool SchemaCompilerT<B>::compile_required(Term required_term, std::string& error_msg) {
+  if (!B::is_list(m_env, required_term)) {
     error_msg = "required must be a list";
     return false;
   }
 
   std::vector<std::string> required_fields;
-  ERL_NIF_TERM head, tail = required_term;
-  while (enif_get_list_cell(m_env, tail, &head, &tail)) {
+  Term head, tail = required_term;
+  while (B::get_list_cell(m_env, tail, &head, &tail)) {
     std::string field_name;
     if (!get_string(head, field_name)) {
       error_msg = "required field name must be string";
@@ -627,9 +652,10 @@ bool SchemaCompiler::compile_required(ERL_NIF_TERM required_term, std::string& e
   return true;
 }
 
-bool SchemaCompiler::compile_items(
-  ERL_NIF_TERM items_term,
-  ERL_NIF_TERM schema_term,
+template <class B>
+bool SchemaCompilerT<B>::compile_items(
+  Term items_term,
+  Term schema_term,
   std::string& error_msg
 ) {
   if (!is_schema_term(items_term)) {
@@ -639,10 +665,10 @@ bool SchemaCompiler::compile_items(
 
   // Positions covered by prefixItems are not checked by items
   size_t start = 0;
-  ERL_NIF_TERM prefix;
+  Term prefix;
   unsigned int prefix_len = 0;
-  if (lookup_keyword(schema_term, AM_PREFIX_ITEMS, "prefixItems", prefix) &&
-      enif_get_list_length(m_env, prefix, &prefix_len))
+  if (lookup_keyword(schema_term, B::am_prefix_items(), "prefixItems", prefix) &&
+      B::get_list_length(m_env, prefix, &prefix_len))
     start = prefix_len;
 
   size_t idx = 0;
@@ -655,21 +681,22 @@ bool SchemaCompiler::compile_items(
   return true;
 }
 
-bool SchemaCompiler::compile_properties(ERL_NIF_TERM props_term, std::string& error_msg) {
-  if (!enif_is_map(m_env, props_term)) {
+template <class B>
+bool SchemaCompilerT<B>::compile_properties(Term props_term, std::string& error_msg) {
+  if (!B::is_map(m_env, props_term)) {
     error_msg = "properties must be a schema object";
     return false;
   }
 
   // Compile every property schema first (nested programs), then emit the table
   std::vector<std::pair<std::string, size_t>> entries;
-  auto iter_opt = MapIterator::create(m_env, props_term);
+  auto iter_opt = B::MapIter::create(m_env, props_term);
   if (!iter_opt) {
     error_msg = "failed to iterate properties map";
     return false;
   }
 
-  ERL_NIF_TERM key, value;
+  Term key, value;
   for (auto& iter = iter_opt.value(); iter.get_pair(&key, &value); iter.next()) {
     std::string name;
     if (!get_string(key, name)) {
@@ -696,30 +723,31 @@ bool SchemaCompiler::compile_properties(ERL_NIF_TERM props_term, std::string& er
   return true;
 }
 
-bool SchemaCompiler::compile_additional_properties(
-  ERL_NIF_TERM ap_term,
-  ERL_NIF_TERM schema_term,
+template <class B>
+bool SchemaCompilerT<B>::compile_additional_properties(
+  Term ap_term,
+  Term schema_term,
   std::string& error_msg
 ) {
   // true imposes nothing; its annotation still marks every extra key evaluated
-  bool allow_all = enif_is_identical(ap_term, AM_TRUE);
+  bool allow_all = B::is_identical(ap_term, B::am_true());
 
-  bool is_schema = enif_is_map(m_env, ap_term);
-  if (!allow_all && !is_schema && !enif_is_identical(ap_term, AM_FALSE)) {
+  bool is_schema = B::is_map(m_env, ap_term);
+  if (!allow_all && !is_schema && !B::is_identical(ap_term, B::am_false())) {
     error_msg = "additionalProperties must be a boolean or schema object";
     return false;
   }
 
   // Declared property names come from the sibling `properties` keyword
   std::vector<std::string> names;
-  ERL_NIF_TERM props;
-  if (lookup_keyword(schema_term, AM_PROPERTIES, "properties", props) && enif_is_map(m_env, props)) {
-    auto iter_opt = MapIterator::create(m_env, props);
+  Term props;
+  if (lookup_keyword(schema_term, B::am_properties(), "properties", props) && B::is_map(m_env, props)) {
+    auto iter_opt = B::MapIter::create(m_env, props);
     if (!iter_opt) {
       error_msg = "failed to iterate properties map";
       return false;
     }
-    ERL_NIF_TERM key, value;
+    Term key, value;
     for (auto& iter = iter_opt.value(); iter.get_pair(&key, &value); iter.next()) {
       std::string name;
       if (get_string(key, name)) names.push_back(std::move(name));
@@ -728,14 +756,14 @@ bool SchemaCompiler::compile_additional_properties(
 
   // Keys matching a patternProperties pattern are not additional
   std::vector<size_t> pattern_idxs;
-  ERL_NIF_TERM pattern_props;
-  if (lookup_keyword(schema_term, AM_PATTERN_PROPERTIES, "patternProperties", pattern_props) && enif_is_map(m_env, pattern_props)) {
-    auto iter_opt = MapIterator::create(m_env, pattern_props);
+  Term pattern_props;
+  if (lookup_keyword(schema_term, B::am_pattern_properties(), "patternProperties", pattern_props) && B::is_map(m_env, pattern_props)) {
+    auto iter_opt = B::MapIter::create(m_env, pattern_props);
     if (!iter_opt) {
       error_msg = "failed to iterate patternProperties map";
       return false;
     }
-    ERL_NIF_TERM key, value;
+    Term key, value;
     for (auto& iter = iter_opt.value(); iter.get_pair(&key, &value); iter.next()) {
       std::string pattern;
       size_t idx = 0;
@@ -768,7 +796,8 @@ bool SchemaCompiler::compile_additional_properties(
   return true;
 }
 
-bool SchemaCompiler::compile_not(ERL_NIF_TERM not_term, std::string& error_msg) {
+template <class B>
+bool SchemaCompilerT<B>::compile_not(Term not_term, std::string& error_msg) {
   if (!is_schema_term(not_term)) {
     error_msg = "not keyword value must be a schema object";
     return false;
@@ -783,9 +812,10 @@ bool SchemaCompiler::compile_not(ERL_NIF_TERM not_term, std::string& error_msg) 
   return true;
 }
 
-bool SchemaCompiler::compile_schema_list(ERL_NIF_TERM list_term, std::vector<size_t>& out, std::string& error_msg) {
-  ERL_NIF_TERM head, tail = list_term;
-  while (enif_get_list_cell(m_env, tail, &head, &tail)) {
+template <class B>
+bool SchemaCompilerT<B>::compile_schema_list(Term list_term, std::vector<size_t>& out, std::string& error_msg) {
+  Term head, tail = list_term;
+  while (B::get_list_cell(m_env, tail, &head, &tail)) {
     if (!is_schema_term(head)) {
       error_msg = "subschema must be a schema object";
       return false;
@@ -797,14 +827,15 @@ bool SchemaCompiler::compile_schema_list(ERL_NIF_TERM list_term, std::vector<siz
   return true;
 }
 
-bool SchemaCompiler::compile_schema_choice(
+template <class B>
+bool SchemaCompilerT<B>::compile_schema_choice(
   SchemaOpcode op,
-  ERL_NIF_TERM list_term,
+  Term list_term,
   const char* keyword,
   std::string& error_msg
 ) {
   unsigned int len = 0;
-  if (!enif_is_list(m_env, list_term) || !enif_get_list_length(m_env, list_term, &len) || len == 0) {
+  if (!B::is_list(m_env, list_term) || !B::get_list_length(m_env, list_term, &len) || len == 0) {
     error_msg = StrBuf{keyword, " must be a non-empty array of schemas"}.str();
     return false;
   }
@@ -820,34 +851,39 @@ bool SchemaCompiler::compile_schema_choice(
   return true;
 }
 
-bool SchemaCompiler::compile_any_of(ERL_NIF_TERM any_of_term, std::string& error_msg) {
+template <class B>
+bool SchemaCompilerT<B>::compile_any_of(Term any_of_term, std::string& error_msg) {
   return compile_schema_choice(SchemaOpcode::CHECK_ANY_OF, any_of_term, "anyOf", error_msg);
 }
 
-bool SchemaCompiler::compile_one_of(ERL_NIF_TERM one_of_term, std::string& error_msg) {
+template <class B>
+bool SchemaCompilerT<B>::compile_one_of(Term one_of_term, std::string& error_msg) {
   return compile_schema_choice(SchemaOpcode::CHECK_ONE_OF, one_of_term, "oneOf", error_msg);
 }
 
-bool SchemaCompiler::compile_all_of(ERL_NIF_TERM all_of_term, std::string& error_msg) {
+template <class B>
+bool SchemaCompilerT<B>::compile_all_of(Term all_of_term, std::string& error_msg) {
   return compile_schema_choice(SchemaOpcode::CHECK_ALL_OF, all_of_term, "allOf", error_msg);
 }
 
-bool SchemaCompiler::lookup_str(ERL_NIF_TERM map, const std::string& name, ERL_NIF_TERM& out) {
-  ERL_NIF_TERM bin_key;
-  unsigned char* p = enif_make_new_binary(m_env, name.size(), &bin_key);
+template <class B>
+bool SchemaCompilerT<B>::lookup_str(Term map, const std::string& name, Term& out) {
+  Term bin_key;
+  unsigned char* p = B::make_new_binary(m_env, name.size(), &bin_key);
   if (!name.empty())
     std::memcpy(p, name.data(), name.size());
-  if (enif_get_map_value(m_env, map, bin_key, &out))
+  if (B::get_map_value(m_env, map, bin_key, &out))
     return true;
 
   // Atom keys: look up existing atoms only, so arbitrary names never create atoms
-  ERL_NIF_TERM atom_key;
-  if (enif_make_existing_atom_len(m_env, name.data(), name.size(), &atom_key, ERL_NIF_UTF8))
-    return enif_get_map_value(m_env, map, atom_key, &out);
+  Term atom_key;
+  if (B::make_existing_atom_utf8(m_env, name.data(), name.size(), &atom_key))
+    return B::get_map_value(m_env, map, atom_key, &out);
   return false;
 }
 
-std::string SchemaCompiler::percent_decode(const std::string& text) {
+template <class B>
+std::string SchemaCompilerT<B>::percent_decode(const std::string& text) {
   std::string out;
   out.reserve(text.size());
   for (size_t i = 0; i < text.size(); ++i) {
@@ -862,7 +898,8 @@ std::string SchemaCompiler::percent_decode(const std::string& text) {
   return out;
 }
 
-std::string SchemaCompiler::resolve_uri(const std::string& base, const std::string& ref) {
+template <class B>
+std::string SchemaCompilerT<B>::resolve_uri(const std::string& base, const std::string& ref) {
   // Already absolute (has a scheme)?
   // scheme ":" where scheme = ALPHA *( ALPHA / DIGIT / "+" / "-" / "." )  (RFC 3986)
   size_t colon = ref.find(':');
@@ -931,7 +968,8 @@ std::string SchemaCompiler::resolve_uri(const std::string& base, const std::stri
   return prefix + joined;
 }
 
-void SchemaCompiler::prescan(ERL_NIF_TERM node, const std::string& base) {
+template <class B>
+void SchemaCompilerT<B>::prescan(Term node, const std::string& base) {
   // Only schema positions can declare identifiers; values under enum, const or
   // unknown keywords are data. Descend through the keywords that hold subschemas.
   static const std::unordered_set<std::string> single_schema = {
@@ -941,17 +979,17 @@ void SchemaCompiler::prescan(ERL_NIF_TERM node, const std::string& base) {
   static const std::unordered_set<std::string> schema_map = {
     "properties", "patternProperties", "$defs", "definitions", "dependentSchemas"};
 
-  if (enif_is_list(m_env, node)) {
-    ERL_NIF_TERM head, tail = node;
-    while (enif_get_list_cell(m_env, tail, &head, &tail))
+  if (B::is_list(m_env, node)) {
+    Term head, tail = node;
+    while (B::get_list_cell(m_env, tail, &head, &tail))
       prescan(head, base);
     return;
   }
-  if (!enif_is_map(m_env, node))
+  if (!B::is_map(m_env, node))
     return;
 
   std::string current = base;
-  ERL_NIF_TERM value;
+  Term value;
   std::string text;
 
   if (lookup_str(node, "$id", value) && get_string(value, text) && !text.empty() && text[0] != '#') {
@@ -965,26 +1003,27 @@ void SchemaCompiler::prescan(ERL_NIF_TERM node, const std::string& base) {
     m_dynamic_anchors.push_back(DynamicAnchorDef{text, current, node});
   }
 
-  auto iter_opt = MapIterator::create(m_env, node);
+  auto iter_opt = B::MapIter::create(m_env, node);
   if (!iter_opt)
     return;
-  ERL_NIF_TERM key, child;
+  Term key, child;
   for (auto& iter = iter_opt.value(); iter.get_pair(&key, &child); iter.next()) {
     std::string kw;
     if (!get_string(key, kw))
       continue;
     if (single_schema.count(kw) || schema_list.count(kw)) {
       prescan(child, current);
-    } else if (schema_map.count(kw) && enif_is_map(m_env, child)) {
-      auto entries = MapIterator::create(m_env, child);
+    } else if (schema_map.count(kw) && B::is_map(m_env, child)) {
+      auto entries = B::MapIter::create(m_env, child);
       if (!entries) continue;
-      ERL_NIF_TERM ekey, evalue;
+      Term ekey, evalue;
       for (auto& e = entries.value(); e.get_pair(&ekey, &evalue); e.next())
         prescan(evalue, current);
     }
   }
 }
-bool SchemaCompiler::walk_pointer(ERL_NIF_TERM doc, const std::string& pointer, ERL_NIF_TERM& out) {
+template <class B>
+bool SchemaCompilerT<B>::walk_pointer(Term doc, const std::string& pointer, Term& out) {
   out = doc;
   if (pointer.empty())
     return true;
@@ -1012,17 +1051,17 @@ bool SchemaCompiler::walk_pointer(ERL_NIF_TERM doc, const std::string& pointer, 
       }
     }
 
-    if (enif_is_map(m_env, out)) {
+    if (B::is_map(m_env, out)) {
       if (!lookup_str(out, decoded, out))
         return false;
-    } else if (enif_is_list(m_env, out)) {
+    } else if (B::is_list(m_env, out)) {
       if (decoded.empty() || decoded.find_first_not_of("0123456789") != std::string::npos)
         return false;
       size_t want = std::stoull(decoded);
-      ERL_NIF_TERM head, tail = out;
+      Term head, tail = out;
       size_t i = 0;
       bool found = false;
-      while (enif_get_list_cell(m_env, tail, &head, &tail)) {
+      while (B::get_list_cell(m_env, tail, &head, &tail)) {
         if (i++ == want) {
           out = head;
           found = true;
@@ -1040,11 +1079,12 @@ bool SchemaCompiler::walk_pointer(ERL_NIF_TERM doc, const std::string& pointer, 
   return true;
 }
 
-bool SchemaCompiler::resolve_ref(
+template <class B>
+bool SchemaCompilerT<B>::resolve_ref(
   const std::string& ref,
   std::string& doc,
   std::string& memo,
-  ERL_NIF_TERM& target,
+  Term& target,
   std::string& error_msg
 ) {
   std::string full = resolve_uri(m_base, ref);
@@ -1079,9 +1119,10 @@ bool SchemaCompiler::resolve_ref(
   target = anchor->second;
   return true;
 }
-bool SchemaCompiler::compile_target(
+template <class B>
+bool SchemaCompilerT<B>::compile_target(
   const std::string& memo,
-  ERL_NIF_TERM term,
+  Term term,
   const std::string& doc,
   size_t& index,
   std::string& error_msg
@@ -1091,7 +1132,7 @@ bool SchemaCompiler::compile_target(
     index = known->second;
     return true;
   }
-  if (enif_is_identical(term, m_root_term)) {
+  if (B::is_identical(term, m_root_term)) {
     m_ref_programs[memo] = 0;
     index = 0;
     return true;
@@ -1106,7 +1147,7 @@ bool SchemaCompiler::compile_target(
   m_base = doc;
   index = new_program();
   m_ref_programs[memo] = index;
-  ERL_NIF_TERM own;
+  Term own;
   std::string own_id;
   m_skip_id = lookup_str(term, "$id", own) && get_string(own, own_id) && !own_id.empty() && own_id[0] != '#';
   bool ok = compile_into(index, term, error_msg);
@@ -1115,7 +1156,8 @@ bool SchemaCompiler::compile_target(
   return ok;
 }
 
-bool SchemaCompiler::compile_ref(ERL_NIF_TERM ref_term, std::string& error_msg) {
+template <class B>
+bool SchemaCompilerT<B>::compile_ref(Term ref_term, std::string& error_msg) {
   std::string ref;
   if (!get_string(ref_term, ref)) {
     error_msg = "$ref must be a string";
@@ -1123,7 +1165,7 @@ bool SchemaCompiler::compile_ref(ERL_NIF_TERM ref_term, std::string& error_msg) 
   }
 
   std::string doc, memo;
-  ERL_NIF_TERM target = 0;
+  Term target = B::none();
   if (!resolve_ref(ref, doc, memo, target, error_msg))
     return false;
 
@@ -1137,7 +1179,8 @@ bool SchemaCompiler::compile_ref(ERL_NIF_TERM ref_term, std::string& error_msg) 
   return true;
 }
 
-bool SchemaCompiler::compile_dynamic_ref(ERL_NIF_TERM ref_term, std::string& error_msg) {
+template <class B>
+bool SchemaCompilerT<B>::compile_dynamic_ref(Term ref_term, std::string& error_msg) {
   // (names are recorded below, once the reference is known to be dynamic)
   std::string ref;
   if (!get_string(ref_term, ref)) {
@@ -1147,7 +1190,7 @@ bool SchemaCompiler::compile_dynamic_ref(ERL_NIF_TERM ref_term, std::string& err
 
   // Static fallback: the same resolution as $ref
   std::string doc, memo;
-  ERL_NIF_TERM target = 0;
+  Term target = B::none();
   if (!resolve_ref(ref, doc, memo, target, error_msg))
     return false;
   size_t fallback = 0;
@@ -1159,7 +1202,7 @@ bool SchemaCompiler::compile_dynamic_ref(ERL_NIF_TERM ref_term, std::string& err
 
   // Dynamic resolution applies only when the static target itself declares a
   // $dynamicAnchor of that name; otherwise the reference behaves like $ref
-  ERL_NIF_TERM dyn_term;
+  Term dyn_term;
   std::string dyn_name;
   bool target_is_dynamic = lookup_str(target, "$dynamicAnchor", dyn_term) &&
                            get_string(dyn_term, dyn_name) && dyn_name == percent_decode(frag);
@@ -1177,25 +1220,26 @@ bool SchemaCompiler::compile_dynamic_ref(ERL_NIF_TERM ref_term, std::string& err
   return true;
 }
 
-bool SchemaCompiler::compile_unevaluated(SchemaOpcode op, ERL_NIF_TERM value, std::string& error_msg) {
+template <class B>
+bool SchemaCompilerT<B>::compile_unevaluated(SchemaOpcode op, Term value, std::string& error_msg) {
   m_track_annotations = true;
   // true marks everything evaluated (kind 2); false forbids unevaluated members;
   // a schema validates them
-  if (enif_is_identical(value, AM_TRUE)) {
+  if (B::is_identical(value, B::am_true())) {
     emit_opcode(op);
     emit_varint(2);
     ++m_total_constraints;
     return true;
   }
 
-  if (enif_is_identical(value, AM_FALSE)) {
+  if (B::is_identical(value, B::am_false())) {
     emit_opcode(op);
     emit_varint(0);
     ++m_total_constraints;
     return true;
   }
 
-  if (!enif_is_map(m_env, value)) {
+  if (!B::is_map(m_env, value)) {
     error_msg = "unevaluated keyword must be a boolean or schema object";
     return false;
   }
@@ -1208,10 +1252,11 @@ bool SchemaCompiler::compile_unevaluated(SchemaOpcode op, ERL_NIF_TERM value, st
   ++m_total_constraints;
   return true;
 }
-bool SchemaCompiler::compile_if_then_else(
-  ERL_NIF_TERM if_term,
-  ERL_NIF_TERM then_term,
-  ERL_NIF_TERM else_term,
+template <class B>
+bool SchemaCompilerT<B>::compile_if_then_else(
+  Term if_term,
+  Term then_term,
+  Term else_term,
   std::string& error_msg
 ) {
   if (!is_schema_term(if_term)) {
@@ -1224,7 +1269,7 @@ bool SchemaCompiler::compile_if_then_else(
 
   // Branch codes: 0 = absent, otherwise program index + 1
   size_t then_code = 0, else_code = 0;
-  if (then_term != 0) {
+  if (then_term) {
     if (!is_schema_term(then_term)) {
       error_msg = "then must be a schema object";
       return false;
@@ -1233,7 +1278,7 @@ bool SchemaCompiler::compile_if_then_else(
     if (!compile_program(then_term, idx, error_msg)) return false;
     then_code = idx + 1;
   }
-  if (else_term != 0) {
+  if (else_term) {
     if (!is_schema_term(else_term)) {
       error_msg = "else must be a schema object";
       return false;
@@ -1251,8 +1296,9 @@ bool SchemaCompiler::compile_if_then_else(
   return true;
 }
 
-bool SchemaCompiler::compile_prefix_items(ERL_NIF_TERM list_term, std::string& error_msg) {
-  if (!enif_is_list(m_env, list_term)) {
+template <class B>
+bool SchemaCompilerT<B>::compile_prefix_items(Term list_term, std::string& error_msg) {
+  if (!B::is_list(m_env, list_term)) {
     error_msg = "prefixItems must be an array of schemas";
     return false;
   }
@@ -1268,33 +1314,34 @@ bool SchemaCompiler::compile_prefix_items(ERL_NIF_TERM list_term, std::string& e
   return true;
 }
 
-bool SchemaCompiler::compile_dependent_required(ERL_NIF_TERM map_term, std::string& error_msg) {
-  if (!enif_is_map(m_env, map_term)) {
+template <class B>
+bool SchemaCompilerT<B>::compile_dependent_required(Term map_term, std::string& error_msg) {
+  if (!B::is_map(m_env, map_term)) {
     error_msg = "dependentRequired must be an object";
     return false;
   }
 
   std::vector<std::pair<std::string, std::vector<std::string>>> deps;
-  auto iter_opt = MapIterator::create(m_env, map_term);
+  auto iter_opt = B::MapIter::create(m_env, map_term);
   if (!iter_opt) {
     error_msg = "failed to iterate dependentRequired";
     return false;
   }
 
-  ERL_NIF_TERM key, value;
+  Term key, value;
   for (auto& iter = iter_opt.value(); iter.get_pair(&key, &value); iter.next()) {
     std::string name;
     if (!get_string(key, name)) {
       error_msg = "dependentRequired names must be strings or atoms";
       return false;
     }
-    if (!enif_is_list(m_env, value)) {
+    if (!B::is_list(m_env, value)) {
       error_msg = "dependentRequired values must be arrays";
       return false;
     }
     std::vector<std::string> required;
-    ERL_NIF_TERM head, tail = value;
-    while (enif_get_list_cell(m_env, tail, &head, &tail)) {
+    Term head, tail = value;
+    while (B::get_list_cell(m_env, tail, &head, &tail)) {
       std::string field;
       if (!get_string(head, field)) {
         error_msg = "dependentRequired entries must be strings or atoms";
@@ -1317,20 +1364,21 @@ bool SchemaCompiler::compile_dependent_required(ERL_NIF_TERM map_term, std::stri
   return true;
 }
 
-bool SchemaCompiler::compile_dependent_schemas(ERL_NIF_TERM map_term, std::string& error_msg) {
-  if (!enif_is_map(m_env, map_term)) {
+template <class B>
+bool SchemaCompilerT<B>::compile_dependent_schemas(Term map_term, std::string& error_msg) {
+  if (!B::is_map(m_env, map_term)) {
     error_msg = "dependentSchemas must be an object";
     return false;
   }
 
   std::vector<std::pair<std::string, size_t>> entries;
-  auto iter_opt = MapIterator::create(m_env, map_term);
+  auto iter_opt = B::MapIter::create(m_env, map_term);
   if (!iter_opt) {
     error_msg = "failed to iterate dependentSchemas";
     return false;
   }
 
-  ERL_NIF_TERM key, value;
+  Term key, value;
   for (auto& iter = iter_opt.value(); iter.get_pair(&key, &value); iter.next()) {
     std::string name;
     if (!get_string(key, name)) {
@@ -1355,19 +1403,21 @@ bool SchemaCompiler::compile_dependent_schemas(ERL_NIF_TERM map_term, std::strin
   return true;
 }
 
-void SchemaCompiler::push_varint(std::vector<uint8_t>& out, uint64_t value) {
+template <class B>
+void SchemaCompilerT<B>::push_varint(std::vector<uint8_t>& out, uint64_t value) {
   uint8_t buf[10];
   size_t len = encode_varint(value, buf);
   out.insert(out.end(), buf, buf + len);
 }
 
-bool SchemaCompiler::encode_json(ERL_NIF_TERM term, std::vector<uint8_t>& out, std::string& error_msg) {
+template <class B>
+bool SchemaCompilerT<B>::encode_json(Term term, std::vector<uint8_t>& out, std::string& error_msg) {
   // Tags: T true, F false, N null, i int64, b bignum, d double, s string, a array, o object
-  if (enif_is_identical(term, AM_TRUE)) { out.push_back('T'); return true; }
-  if (enif_is_identical(term, AM_FALSE)) { out.push_back('F'); return true; }
+  if (B::is_identical(term, B::am_true())) { out.push_back('T'); return true; }
+  if (B::is_identical(term, B::am_false())) { out.push_back('F'); return true; }
 
-  ErlNifSInt64 lv = 0;
-  if (enif_get_int64(m_env, term, &lv)) {
+  int64_t lv = 0;
+  if (B::get_int64(m_env, term, &lv)) {
     int64_t v = static_cast<int64_t>(lv);
     out.push_back('i');
     uint8_t raw[sizeof(v)];
@@ -1377,7 +1427,7 @@ bool SchemaCompiler::encode_json(ERL_NIF_TERM term, std::vector<uint8_t>& out, s
   }
   // Integers beyond int64: sign, then the magnitude as little-endian bytes
   BigNum big;
-  if (BigNum::from_term(m_env, term, big)) {
+  if (BigNum::from_term<B>(m_env, term, big)) {
     out.push_back('b');
     out.push_back(big.negative() ? 1 : 0);
     std::vector<uint8_t> bytes;
@@ -1390,7 +1440,7 @@ bool SchemaCompiler::encode_json(ERL_NIF_TERM term, std::vector<uint8_t>& out, s
   }
 
   double dv = 0;
-  if (enif_get_double(m_env, term, &dv)) {
+  if (B::get_double(m_env, term, &dv)) {
     out.push_back('d');
     uint8_t raw[sizeof(dv)];
     std::memcpy(raw, &dv, sizeof(dv));
@@ -1398,37 +1448,37 @@ bool SchemaCompiler::encode_json(ERL_NIF_TERM term, std::vector<uint8_t>& out, s
     return true;
   }
 
-  ErlNifBinary bin;
-  if (enif_inspect_binary(m_env, term, &bin)) {
+  Bytes bin;
+  if (B::inspect_binary(m_env, term, &bin)) {
     out.push_back('s');
     push_varint(out, bin.size);
     out.insert(out.end(), bin.data, bin.data + bin.size);
     return true;
   }
 
-  if (enif_is_list(m_env, term)) {
+  if (B::is_list(m_env, term)) {
     unsigned int n = 0;
-    enif_get_list_length(m_env, term, &n);
+    B::get_list_length(m_env, term, &n);
     out.push_back('a');
     push_varint(out, n);
-    ERL_NIF_TERM head, tail = term;
-    while (enif_get_list_cell(m_env, tail, &head, &tail)) {
+    Term head, tail = term;
+    while (B::get_list_cell(m_env, tail, &head, &tail)) {
       if (!encode_json(head, out, error_msg)) return false;
     }
     return true;
   }
 
-  if (enif_is_map(m_env, term)) {
+  if (B::is_map(m_env, term)) {
     size_t n = 0;
-    enif_get_map_size(m_env, term, &n);
+    B::get_map_size(m_env, term, &n);
     out.push_back('o');
     push_varint(out, n);
-    auto iter_opt = MapIterator::create(m_env, term);
+    auto iter_opt = B::MapIter::create(m_env, term);
     if (!iter_opt) {
       error_msg = "failed to iterate object value";
       return false;
     }
-    ERL_NIF_TERM key, value;
+    Term key, value;
     for (auto& iter = iter_opt.value(); iter.get_pair(&key, &value); iter.next()) {
       std::string name;
       if (!get_string(key, name)) {
@@ -1442,13 +1492,14 @@ bool SchemaCompiler::encode_json(ERL_NIF_TERM term, std::vector<uint8_t>& out, s
     return true;
   }
 
-  if (enif_is_atom(m_env, term)) { out.push_back('N'); return true; }
+  if (B::is_atom(m_env, term)) { out.push_back('N'); return true; }
 
   error_msg = "unsupported value in const/enum";
   return false;
 }
 
-bool SchemaCompiler::compile_const(ERL_NIF_TERM value, std::string& error_msg) {
+template <class B>
+bool SchemaCompilerT<B>::compile_const(Term value, std::string& error_msg) {
   std::vector<uint8_t> encoded;
   if (!encode_json(value, encoded, error_msg)) return false;
   emit_opcode(SchemaOpcode::CHECK_CONST);
@@ -1458,16 +1509,17 @@ bool SchemaCompiler::compile_const(ERL_NIF_TERM value, std::string& error_msg) {
   return true;
 }
 
-bool SchemaCompiler::compile_enum(ERL_NIF_TERM value, std::string& error_msg) {
+template <class B>
+bool SchemaCompilerT<B>::compile_enum(Term value, std::string& error_msg) {
   unsigned int n = 0;
-  if (!enif_is_list(m_env, value) || !enif_get_list_length(m_env, value, &n)) {
+  if (!B::is_list(m_env, value) || !B::get_list_length(m_env, value, &n)) {
     error_msg = "enum must be an array";
     return false;
   }
   emit_opcode(SchemaOpcode::CHECK_ENUM);
   emit_varint(n);
-  ERL_NIF_TERM head, tail = value;
-  while (enif_get_list_cell(m_env, tail, &head, &tail)) {
+  Term head, tail = value;
+  while (B::get_list_cell(m_env, tail, &head, &tail)) {
     std::vector<uint8_t> encoded;
     if (!encode_json(head, encoded, error_msg)) return false;
     emit_varint(encoded.size());
@@ -1477,7 +1529,8 @@ bool SchemaCompiler::compile_enum(ERL_NIF_TERM value, std::string& error_msg) {
   return true;
 }
 
-bool SchemaCompiler::compile_contains(ERL_NIF_TERM value, ERL_NIF_TERM schema_term, std::string& error_msg) {
+template <class B>
+bool SchemaCompilerT<B>::compile_contains(Term value, Term schema_term, std::string& error_msg) {
   if (!is_schema_term(value)) {
     error_msg = "contains must be a schema object";
     return false;
@@ -1485,13 +1538,13 @@ bool SchemaCompiler::compile_contains(ERL_NIF_TERM value, ERL_NIF_TERM schema_te
 
   // minContains defaults to 1; maxContains is optional (encoded as max + 1, 0 = none)
   uint64_t min_count = 1, max_code = 0;
-  ERL_NIF_TERM term;
+  Term term;
   double dv = 0;
-  if (lookup_keyword(schema_term, AM_MIN_CONTAINS, "minContains", term) && get_double(term, dv)) {
+  if (lookup_keyword(schema_term, B::am_min_contains(), "minContains", term) && get_double(term, dv)) {
     if (dv < 0 || dv != std::trunc(dv)) { error_msg = "minContains must be a non-negative integer"; return false; }
     min_count = static_cast<uint64_t>(dv);
   }
-  if (lookup_keyword(schema_term, AM_MAX_CONTAINS, "maxContains", term) && get_double(term, dv)) {
+  if (lookup_keyword(schema_term, B::am_max_contains(), "maxContains", term) && get_double(term, dv)) {
     if (dv < 0 || dv != std::trunc(dv)) { error_msg = "maxContains must be a non-negative integer"; return false; }
     max_code = static_cast<uint64_t>(dv) + 1;
   }
@@ -1506,19 +1559,20 @@ bool SchemaCompiler::compile_contains(ERL_NIF_TERM value, ERL_NIF_TERM schema_te
   return true;
 }
 
-bool SchemaCompiler::compile_pattern_properties(ERL_NIF_TERM map_term, std::string& error_msg) {
-  if (!enif_is_map(m_env, map_term)) {
+template <class B>
+bool SchemaCompilerT<B>::compile_pattern_properties(Term map_term, std::string& error_msg) {
+  if (!B::is_map(m_env, map_term)) {
     error_msg = "patternProperties must be an object";
     return false;
   }
 
   std::vector<std::pair<size_t, size_t>> entries;   // pattern index, program index
-  auto iter_opt = MapIterator::create(m_env, map_term);
+  auto iter_opt = B::MapIter::create(m_env, map_term);
   if (!iter_opt) {
     error_msg = "failed to iterate patternProperties";
     return false;
   }
-  ERL_NIF_TERM key, value;
+  Term key, value;
   for (auto& iter = iter_opt.value(); iter.get_pair(&key, &value); iter.next()) {
     std::string pattern;
     if (!get_string(key, pattern)) {
@@ -1544,7 +1598,8 @@ bool SchemaCompiler::compile_pattern_properties(ERL_NIF_TERM map_term, std::stri
   return true;
 }
 
-bool SchemaCompiler::compile_property_names(ERL_NIF_TERM value, std::string& error_msg) {
+template <class B>
+bool SchemaCompilerT<B>::compile_property_names(Term value, std::string& error_msg) {
   if (!is_schema_term(value)) {
     error_msg = "propertyNames must be a schema object";
     return false;
@@ -1557,7 +1612,8 @@ bool SchemaCompiler::compile_property_names(ERL_NIF_TERM value, std::string& err
   return true;
 }
 
-bool SchemaCompiler::compile_format(ERL_NIF_TERM format_term, std::string& error_msg) {
+template <class B>
+bool SchemaCompilerT<B>::compile_format(Term format_term, std::string& error_msg) {
   // Asserted by default; format_assertion false makes it an annotation
   if (!m_format_assertion)
     return true;

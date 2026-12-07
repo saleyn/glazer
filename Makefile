@@ -74,7 +74,7 @@ help:
 	@echo "  deps           Fetch mix dependencies"
 	@echo "  doc            Generate documentation"
 	@echo "  info           Target library metadata"
-	@echo "  idna-tables    Regenerate c_src/glazer_idna_tables.hpp from ICU (needs icu-uc)"
+	@echo "  idna-tables    Regenerate c_src/core/glazer_idna_tables.hpp from ICU (needs icu-uc)"
 	@echo
 	@echo "Publishing:"
 	@echo "  bump-version   Increment patch version and commit"
@@ -93,7 +93,8 @@ help:
 	@echo "  N=5            For bench-* targets: run benchmark N times and print the minimum of each column (bin/bench-min.awk)"
 	@echo
 	@echo "Examples:"
-	@echo "  PRIORITY=-20 N=2 OPTIMIZE=1 TOP=2 make bench-json  # run JSON benchmark twice with PGO and high priority"
+	@echo "  PRIORITY=-20 N=2 OPTIMIZE=1 TOP=2 make bench-json            # run JSON benchmark twice with PGO and high priority"
+	@echo "  SKIP_PRECOMPILED_NIF=1 OPTIMIZE=1 TOP=3 make -j4 bench-json  # run JSON benchmark with PGO rebuilt locally"
 
 compile: deps
 	@$(REBAR) as $(MIX_ENV) $@
@@ -127,10 +128,11 @@ nif:
 clean:
 	@$(REBAR) clean
 	@$(MAKE) -C c_src clean 2>/dev/null || true
+	@rm -fr bin/__pycache__
 
 distclean: clean
 	@$(MAKE) -C c_src PRIV_DIR=$(PRIV_DIR) clean 2>/dev/null || true
-	@rm -rf obj _build .perf.txt
+	@rm -rf obj _build perf.txt
 
 test:
 	@#rm -rf _build/test obj priv/glazer.so
@@ -138,12 +140,12 @@ test:
 	@$(REBAR) as test eunit
 	@$(MAKE) test-jsts
 
-# IDNA/UTS 46 tables: c_src/glazer_idna_tables.hpp is generated from ICU by
+# IDNA/UTS 46 tables: c_src/core/glazer_idna_tables.hpp is generated from ICU by
 # c_src/tools/gen_idna_tables.cpp. Run this after a Unicode/ICU update. The
 # committed header is what the NIF build uses, so nothing here runs by default.
 IDNA_CXX     ?= g++
 IDNA_GEN_BIN := _build/gen_idna_tables
-IDNA_HEADER  := c_src/glazer_idna_tables.hpp
+IDNA_HEADER  := c_src/core/glazer_idna_tables.hpp
 
 idna-tables:
 	@mkdir -p _build
@@ -196,16 +198,16 @@ endif
 endif
 
 do-bench: deps bench-deps
-	@rm -f .perf.txt
+	@rm -f perf.txt
 	@$(MAKE) PRIV_DIR=$(PRIV_DIR) optimize
 	@# SKIP_NIF_RECOMPILE: mix's :make compiler would rebuild the NIF in the bench
 	@# env, which is not a PGO profile, and replace the PGO library built above.
 	@# N=k runs mix bench k times and writes one table per format with the minimum
 	@# of each column over the runs (bin/bench-min.awk).
 	@if [ -n "$(N)" ]; then \
-	  for i in $$(seq 1 $(N)); do echo "===> run $$i/$(N)" >&2; echo "@@RUN@@"; SKIP_NIF_RECOMPILE=1 MIX_ENV=bench mix bench; done | awk -f bin/bench-min.awk | tee .perf.txt; \
+	  for i in $$(seq 1 $(N)); do echo "===> run $$i/$(N)" >&2; echo "@@RUN@@"; SKIP_NIF_RECOMPILE=1 MIX_ENV=bench mix bench; done | awk -f bin/bench-min.awk | tee perf.txt; \
 	else \
-	  SKIP_NIF_RECOMPILE=1 MIX_ENV=bench mix bench | tee .perf.txt; \
+	  SKIP_NIF_RECOMPILE=1 MIX_ENV=bench mix bench | tee perf.txt; \
 	fi
 
 # ELIXIR_ERL_OPTIONS quiets rustler_precompiled's [debug] "Copying NIF from

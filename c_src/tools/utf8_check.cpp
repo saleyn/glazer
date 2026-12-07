@@ -1,7 +1,7 @@
 // Checks glz::utf8::valid and first_invalid against the scalar reference:
 // every 2- and 3-byte sequence at several offsets inside a 16-byte-aligned
 // block, plus random byte strings. Build with -march=native (SSSE3).
-//   g++ -std=c++2b -O2 -march=native -Ic_src c_src/tools/utf8_check.cpp -o utf8_check
+//   g++ -std=c++2b -O2 -march=native -Ic_src/core c_src/tools/utf8_check.cpp -o utf8_check
 #include <cstdio>
 #include <algorithm>
 #include <cstring>

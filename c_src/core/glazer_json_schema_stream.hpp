@@ -3,7 +3,7 @@
 // Streamed validation of JSON text against a fast schema.
 //
 // The text is read once. Each value is checked against the same node tree that
-// FastSchema::accepts uses, so no term is built. Keys that the schema does not
+// FastSchemaT::accepts uses, so no term is built. Keys that the schema does not
 // name are read for syntax only. Every occurrence of a name is checked, so a
 // duplicated key is stricter than the decoder, which keeps the last value.
 //
@@ -102,7 +102,8 @@ inline const unsigned char* stream_find_special(const unsigned char* p, const un
   return p;
 }
 
-inline bool FastSchema::accepts_json(const unsigned char* text, size_t size, size_t max_depth) const {
+template <class B>
+inline bool FastSchemaT<B>::accepts_json(const unsigned char* text, size_t size, size_t max_depth) const {
   const unsigned char* p   = text;
   const unsigned char* end = text + size;
   if (!stream_value(0, p, end, 0, max_depth))
@@ -128,7 +129,8 @@ inline int stream_hex4(const unsigned char* p) {
 // quotes are returned as `out`, still escaped when `escaped` is set. Escape
 // syntax is checked here, but not decoded. Surrogate \u escapes and control
 // characters decline.
-inline bool FastSchema::scan_string(const unsigned char*& p, const unsigned char* end,
+template <class B>
+inline bool FastSchemaT<B>::scan_string(const unsigned char*& p, const unsigned char* end,
                                     std::string_view& out, bool& escaped) {
   if (p >= end || *p != '"')
     return false;
@@ -170,7 +172,8 @@ inline bool FastSchema::scan_string(const unsigned char*& p, const unsigned char
 
 // A JSON number at p, by the RFC 8259 grammar. Integers of up to 18 digits are
 // exact. Floats go through glazer's float parser. Others decline.
-inline bool FastSchema::scan_number(const unsigned char*& p, const unsigned char* end, Value& v) {
+template <class B>
+inline bool FastSchemaT<B>::scan_number(const unsigned char*& p, const unsigned char* end, Value& v) {
   auto is_digit = [](unsigned char c) { return c >= '0' && c <= '9'; };
   const unsigned char* start = p;
   bool neg = false;
@@ -236,7 +239,8 @@ inline bool FastSchema::scan_number(const unsigned char*& p, const unsigned char
 }
 
 // One JSON value at p. `idx` is the node that applies to it, or -1 for none.
-inline bool FastSchema::stream_value(int idx, const unsigned char*& p, const unsigned char* end,
+template <class B>
+inline bool FastSchemaT<B>::stream_value(int idx, const unsigned char*& p, const unsigned char* end,
                                      size_t depth, size_t max_depth) const {
   if (depth >= max_depth)
     return false;
@@ -287,7 +291,8 @@ inline bool FastSchema::stream_value(int idx, const unsigned char*& p, const uns
 }
 
 // An object at p (which points at '{'). Required names must all be present.
-inline bool FastSchema::stream_object(const Node* n, const unsigned char*& p, const unsigned char* end,
+template <class B>
+inline bool FastSchemaT<B>::stream_object(const Node* n, const unsigned char*& p, const unsigned char* end,
                                       size_t depth, size_t max_depth) const {
   if (n) {
     if (n->m_names.size() > 64)
@@ -342,7 +347,8 @@ inline bool FastSchema::stream_object(const Node* n, const unsigned char*& p, co
 }
 
 // An array at p (which points at '['). Items are checked against the node's items schema.
-inline bool FastSchema::stream_array(const Node* n, const unsigned char*& p, const unsigned char* end,
+template <class B>
+inline bool FastSchemaT<B>::stream_array(const Node* n, const unsigned char*& p, const unsigned char* end,
                                      size_t depth, size_t max_depth) const {
   if (n) {
     Value v;

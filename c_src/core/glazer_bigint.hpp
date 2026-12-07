@@ -17,16 +17,16 @@
 #include <algorithm>
 #include <cmath>
 
-#include "glazer_term_backend.hpp"
+#include "glazer_backend.hpp"
 #include "vendors/glazer_ltoa.hpp"
 
 namespace glz {
 
 //------------------------------------------------------------------------------
 // BigInt: integer terms to and from decimal text. B is the term backend (see
-// glazer_term_backend.hpp); the default is the NIF backend.
+// glazer_backend_nif.hpp); the default is the NIF backend.
 //------------------------------------------------------------------------------
-template <class B = NifTerm>
+template <class B>
 struct BigIntT {
   using Term  = typename B::Term;
   using Env   = typename B::Env;
@@ -304,7 +304,6 @@ private:
 };
 
 // The NIF build's BigInt
-using BigInt = BigIntT<NifTerm>;
 
 //------------------------------------------------------------------------------
 // BigNum: an exact integer of any size, for comparisons and arithmetic where a
@@ -317,8 +316,6 @@ struct BigNum {
   bool          negative()       const { return m_negative; }
   void          negative(bool val)     { m_negative = val;  }
   const IntVec& mag()            const { return m_mag;      }
-  //void          mag(const IntVec& val) { m_mag = val;       }
-
   bool          is_zero()        const { return m_mag.empty(); }
 
   // Takes ownership of the limbs (no copy) and normalizes the result
@@ -373,7 +370,7 @@ struct BigNum {
 
   // Exact value of any Erlang integer term. False for non-integers, including
   // floats.
-  template <class B = NifTerm>
+  template <class B>
   static bool from_term(typename B::Env* env, typename B::Term term, BigNum& out) {
     int64_t i;
     if (B::get_int64(env, term, &i)) { out = from_int64(i); return true; }
@@ -393,7 +390,7 @@ struct BigNum {
   }
 
   // The integer term for this value
-  template <class B = NifTerm>
+  template <class B>
   typename B::Term to_term(typename B::Env* env) const {
     int64_t small;
     if (to_int64(small)) return B::make_int64(env, small);

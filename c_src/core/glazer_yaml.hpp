@@ -24,7 +24,6 @@
 #include <string_view>
 #include <vector>
 
-#include <erl_nif.h>
 #if defined(__ARM_NEON) || defined(__ARM_NEON__)
 #  include <arm_neon.h>
 #endif
@@ -32,7 +31,7 @@
 #include "vendors/glazer_atof.hpp"
 #include "vendors/glazer_ftoa.hpp"
 #include "glazer_common.hpp"
-#include "glazer_atoms.hpp"
+#include "glazer_backend.hpp"
 #include "glazer_bigint.hpp"
 
 namespace glz {
@@ -163,8 +162,12 @@ inline const char* find_dq_special(const char* p, const char* end) noexcept
 // Options
 //-----------------------------------------------------------------------------
 
-struct YAMLDecodeOpts {
-  ERL_NIF_TERM null_term     = 0;
+template <class B>
+struct YAMLDecodeOptsT {
+  using Term = typename B::Term;
+  using Env  = typename B::Env;
+
+  Term null_term     = B::none();
   bool         hdr_atom    = false;
   bool         hdr_existing_atom = false;
   bool         yaml_1_1_bools = false;
@@ -175,75 +178,45 @@ struct YAMLDecodeOpts {
   bool         copy_strings  = false;
 };
 
-inline bool parse_yaml_decode_opts(ErlNifEnv* env, ERL_NIF_TERM list, YAMLDecodeOpts& opts)
-{
-  ERL_NIF_TERM head, tail = list;
-  while (enif_get_list_cell(env, tail, &head, &tail)) {
-    if      (enif_is_identical(head, AM_USE_NIL))        opts.null_term      = AM_NIL;
-    else if (enif_is_identical(head, AM_YAML_1_1_BOOLS)) opts.yaml_1_1_bools = true;
-    else if (enif_is_identical(head, AM_COPY_STRINGS))   opts.copy_strings   = true;
-    else {
-      int arity; const ERL_NIF_TERM* tp;
-      if (enif_get_tuple(env, head, &arity, &tp) && arity == 2) {
-        if (enif_is_identical(tp[0], AM_NULL_TERM) && enif_is_atom(env, tp[1]))
-          opts.null_term = tp[1];
-        else if (enif_is_identical(tp[0], AM_KEYS)) {
-          if      (enif_is_identical(tp[1], AM_ATOM))          opts.hdr_atom = true;
-          else if (enif_is_identical(tp[1], AM_EXISTING_ATOM)) opts.hdr_existing_atom = true;
-          else if (enif_is_identical(tp[1], AM_LABEL_BINARY))        { opts.hdr_atom = false; opts.hdr_existing_atom = false; }
-        }
-      }
-    }
-  }
-  return true;
-}
+template <class B>
+struct YAMLEncodeOptsT {
+  using Term = typename B::Term;
+  using Env  = typename B::Env;
 
-struct YAMLEncodeOpts {
-  ERL_NIF_TERM null_term = 0;
+  Term null_term = B::none();
 };
-
-inline bool parse_yaml_encode_opts(ErlNifEnv* env, ERL_NIF_TERM list, YAMLEncodeOpts& opts)
-{
-  ERL_NIF_TERM head, tail = list;
-  while (enif_get_list_cell(env, tail, &head, &tail)) {
-    if (enif_is_identical(head, AM_USE_NIL)) opts.null_term = AM_NIL;
-    else {
-      int arity; const ERL_NIF_TERM* tp;
-      if (enif_get_tuple(env, head, &arity, &tp) && arity == 2)
-        if (enif_is_identical(tp[0], AM_NULL_TERM) && enif_is_atom(env, tp[1]))
-          opts.null_term = tp[1];
-    }
-  }
-  return true;
-}
 
 //-----------------------------------------------------------------------------
 // YAML block-style decoder
 //-----------------------------------------------------------------------------
 
-struct YAMLDecoder {
-  YAMLDecoder(ErlNifEnv*   e,    const  YAMLDecodeOpts& o,
+template <class B>
+struct YAMLDecoderT {
+  using Term = typename B::Term;
+  using Env  = typename B::Env;
+
+  YAMLDecoderT(Env*   e,    const  YAMLDecodeOptsT<B>& o,
               const char*  data, size_t size,
-              ERL_NIF_TERM input_bin)
+              Term input_bin)
   : m_env(e), m_opts(o)
   , m_beg(data), m_p(data), m_end(data + size)
   , m_input_bin(input_bin), m_use_key_cache(size >= KEY_CACHE_MIN_SIZE)
   {}
 
-  std::tuple<bool, ERL_NIF_TERM> decode()
+  std::tuple<bool, Term> decode()
   {
     skip_blank_and_comment_lines();
     if (at_end()) [[unlikely]]
       return std::make_tuple(true, m_opts.null_term);
 
     size_t indent = peek_indent();
-    ERL_NIF_TERM result;
+    Term result;
     const char* p = m_p + indent;
     if (p < m_end && (*p == '&' || *p == '*')) {
       // Root-node anchors are useless in single-document mode (nothing can
       // alias the root before it completes) — reject rather than mis-parse.
       m_err = "top-level anchors/aliases are not supported";
-      result = 0;
+      result = B::none();
     }
     else if (p < m_end && (*p == '|' || *p == '>')) {
       // Top-level block scalar document.
@@ -275,41 +248,41 @@ struct YAMLDecoder {
       std::string msg = m_err.empty()
         ? ("YAML parse error at offset " + std::to_string(m_p - m_beg))
         : (m_err + " at offset " + std::to_string(m_p - m_beg));
-      return std::make_tuple(false, make_binary(m_env, msg));
+      return std::make_tuple(false, make_binary_term<B>(m_env, msg));
     }
 
     skip_blank_and_comment_lines();
     if (!at_end()) [[unlikely]] {
       std::string msg = "trailing content at offset " + std::to_string(m_p - m_beg);
-      return std::make_tuple(false, make_binary(m_env, msg));
+      return std::make_tuple(false, make_binary_term<B>(m_env, msg));
     }
 
     return std::make_tuple(true, result);
   }
 
 private:
-  ErlNifEnv*            m_env;
-  const YAMLDecodeOpts& m_opts;
+  Env*            m_env;
+  const YAMLDecodeOptsT<B>& m_opts;
   const char*           m_beg;
   const char*           m_p;
   const char*           m_end;
-  ERL_NIF_TERM          m_input_bin; // original binary term — used for zero-copy sub_binary
-  KeyCache              m_key_cache;
+  Term          m_input_bin; // original binary term — used for zero-copy sub_binary
+  KeyCache<B>            m_key_cache;
   bool                  m_use_key_cache;
   unsigned              m_depth = 0;
   std::string           m_err;
   // &anchor bindings — terms live in m_env, which outlives the decoder.
-  std::map<std::string, ERL_NIF_TERM, std::less<>> m_anchors;
+  std::map<std::string, Term, std::less<>> m_anchors;
 
   static constexpr size_t   KEY_CACHE_MIN_SIZE = 2048;
   static constexpr unsigned MAX_DEPTH = 256;
 
   struct DepthGuard {
-    explicit DepthGuard(YAMLDecoder* d) : d(d) { ++d->m_depth; }
+    explicit DepthGuard(YAMLDecoderT<B>* d) : d(d) { ++d->m_depth; }
     ~DepthGuard() { --d->m_depth; }
     bool ok() const { return d->m_depth <= MAX_DEPTH; }
   private:
-    YAMLDecoder* d;
+    YAMLDecoderT<B>* d;
   };
 
   // -------------------------------------------------------------------------
@@ -667,7 +640,7 @@ private:
   // '+' keep / default clip) and an explicit indentation indicator (1-9,
   // relative to parent_indent), in either order, followed only by an
   // optional comment.
-  ERL_NIF_TERM read_block_scalar(bool folded, size_t parent_indent) {
+  Term read_block_scalar(bool folded, size_t parent_indent) {
     ++m_p; // consume '|' or '>'
     int chomp     = 0;  // -1 strip, 0 clip, +1 keep
     int indicator = -1;
@@ -680,7 +653,7 @@ private:
     }
     skip_blanks();
     if (!at_end() && *m_p == '#') skip_comment_to_eol();
-    if (!at_end() && !is_break(*m_p)) { m_err = "invalid block scalar header"; return 0; }
+    if (!at_end() && !is_break(*m_p)) { m_err = "invalid block scalar header"; return B::none(); }
     if (!at_end()) skip_break();
 
     size_t indent   = indicator > 0 ? parent_indent + size_t(indicator) : 0;
@@ -772,7 +745,7 @@ private:
     else if (chomp == 0 && breaks_after > 0 && !body.empty())
       body.push_back('\n');
 
-    return make_binary(m_env, body);
+    return make_binary_term<B>(m_env, body);
   }
 
   // -------------------------------------------------------------------------
@@ -798,13 +771,13 @@ private:
   // Resolves a '*alias' at m_p to its anchored term. An alias to an anchor
   // whose node hasn't completed yet (i.e. a cycle — unrepresentable as an
   // Erlang term) is reported as undefined.
-  ERL_NIF_TERM resolve_alias() {
+  Term resolve_alias() {
     std::string name;
-    if (!read_anchor_name(name)) return 0;
+    if (!read_anchor_name(name)) return B::none();
     auto it = m_anchors.find(name);
     if (it == m_anchors.end()) {
       m_err = "undefined alias '" + name + "'";
-      return 0;
+      return B::none();
     }
     return it->second;
   }
@@ -813,40 +786,40 @@ private:
   // Implicit scalar typing (Section 1.3 / YAML 1.2 core schema)
   // -------------------------------------------------------------------------
 
-  ERL_NIF_TERM resolve_plain_scalar(std::string_view s) {
+  Term resolve_plain_scalar(std::string_view s) {
     if (s.empty() || s == "~" || s == "null" || s == "Null" || s == "NULL")
       return m_opts.null_term;
-    if (s == "true"  || s == "True"  || s == "TRUE")  return AM_TRUE;
-    if (s == "false" || s == "False" || s == "FALSE") return AM_FALSE;
+    if (s == "true"  || s == "True"  || s == "TRUE")  return B::am_true();
+    if (s == "false" || s == "False" || s == "FALSE") return B::am_false();
     if (m_opts.yaml_1_1_bools) {
       if (s == "yes" || s == "Yes"   || s == "YES" ||
           s == "on"  || s == "On"    || s == "ON")
-        return AM_TRUE;
+        return B::am_true();
       if (s == "no"  || s == "No"    || s == "NO" ||
           s == "off" || s == "Off"   || s == "OFF")
-        return AM_FALSE;
+        return B::am_false();
     }
     if (s == ".inf"  || s == ".Inf"  || s == ".INF" || s == "+.inf" || s == "+.Inf" || s == "+.INF")
-      return AM_INFINITY;
+      return B::am_infinity();
     if (s == "-.inf" || s == "-.Inf" || s == "-.INF")
-      return AM_NEG_INFINITY;
+      return B::am_neg_infinity();
     if (s == ".nan"  || s == ".NaN"  || s == ".NAN")
-      return AM_NAN;
+      return B::am_nan();
 
-    if (ERL_NIF_TERM num = try_parse_number(s)) return num;
+    if (Term num = try_parse_number(s)) return num;
 
-    return make_span_term(m_env, m_input_bin, m_beg, m_end, s, m_opts.copy_strings);
+    return make_span_term<B>(m_env, m_input_bin, m_beg, m_end, s, m_opts.copy_strings);
   }
 
   // Returns 0 if `s` doesn't look like a YAML core-schema int/float.
-  ERL_NIF_TERM try_parse_number(std::string_view s) {
-    if (s.empty()) return 0;
+  Term try_parse_number(std::string_view s) {
+    if (s.empty()) return B::none();
     const char* p = s.data();
     const char* end = p + s.size();
     const char* start = p;
     bool neg = false;
     if (*p == '+' || *p == '-') { neg = (*p == '-'); ++p; }
-    if (p == end) return 0;
+    if (p == end) return B::none();
 
     // Hex / octal: 0x... / 0o...
     if (*p == '0' && p + 1 < end && (p[1] == 'x' || p[1] == 'X')) {
@@ -868,47 +841,47 @@ private:
         if (q < end && (*q == '+' || *q == '-')) ++q;
         continue;
       }
-      return 0; // not a number
+      return B::none(); // not a number
     }
-    if (!has_digit) return 0;
+    if (!has_digit) return B::none();
 
     if (!has_dot && !has_exp) {
       // Plain integer.
       if (neg) {
         int64_t v = 0;
         auto [ep, ec] = std::from_chars(start, end, v);
-        if (ec == std::errc{} && ep == end) return enif_make_int64(m_env, v);
+        if (ec == std::errc{} && ep == end) return B::make_int64(m_env, v);
       } else {
         uint64_t v = 0;
         auto [ep, ec] = std::from_chars(start, end, v);
         if (ec == std::errc{} && ep == end)
-          return v <= uint64_t(INT64_MAX) ? enif_make_int64(m_env, int64_t(v))
-                                          : enif_make_uint64(m_env, v);
+          return v <= uint64_t(INT64_MAX) ? B::make_int64(m_env, int64_t(v))
+                                          : B::make_uint64(m_env, v);
       }
-      ERL_NIF_TERM r = glz::BigInt::decode(m_env, start, end);
-      return r ? r : (ERL_NIF_TERM)0;
+      Term r = glz::BigIntT<B>::decode(m_env, start, end);
+      return r ? r : B::none();
     }
 
     double d;
     auto [ep, ec] = glz::fp::from_chars(start, end, d);
     if (ec == std::errc{} && ep == end)
-      return enif_make_double(m_env, d);
-    return 0;
+      return B::make_double(m_env, d);
+    return B::none();
   }
 
-  ERL_NIF_TERM parse_radix_int(const char* p, const char* end, int radix, bool neg) {
-    if (p >= end) return 0;
+  Term parse_radix_int(const char* p, const char* end, int radix, bool neg) {
+    if (p >= end) return B::none();
     for (const char* q = p; q < end; ++q) {
       char c = *q;
       bool ok = (radix == 16) ? ((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'))
                                : (c >= '0' && c <= '7');
-      if (!ok) return 0;
+      if (!ok) return B::none();
     }
     uint64_t v = 0;
     auto [ep, ec] = std::from_chars(p, end, v, radix);
-    if (ec != std::errc{} || ep != end) return 0;
+    if (ec != std::errc{} || ep != end) return B::none();
     int64_t sv = neg ? -int64_t(v) : int64_t(v);
-    return enif_make_int64(m_env, sv);
+    return B::make_int64(m_env, sv);
   }
 
   // -------------------------------------------------------------------------
@@ -916,7 +889,7 @@ private:
   // -------------------------------------------------------------------------
 
   // True iff `s` is a sub-span of the original input buffer — i.e. safe to
-  // retain a pointer into (KeyCache::insert) rather than a transient local
+  // retain a pointer into (KeyCache<B>::insert) rather than a transient local
   // buffer (a quoted-scalar `out` or a fold/unescape `scratch`) that is
   // destroyed when the caller returns.
   bool is_input_span(std::string_view s) const {
@@ -928,41 +901,41 @@ private:
   // keys backed by the original input (mirrors JSON's has_escape bypass) —
   // `s` may instead be a quoted-scalar or line-folded scratch buffer local
   // to the caller, which must never be cached by pointer.
-  ERL_NIF_TERM make_key_term(std::string_view s) {
+  Term make_key_term(std::string_view s) {
     if (m_opts.hdr_atom)
-      return enif_make_atom_len(m_env, s.data(), s.size());
+      return B::make_atom_len(m_env, s.data(), s.size());
     if (m_opts.hdr_existing_atom) {
-      ERL_NIF_TERM t;
-      return enif_make_existing_atom_len(m_env, s.data(), s.size(), &t, ERL_NIF_LATIN1)
-           ? t : make_span_term(m_env, m_input_bin, m_beg, m_end, s, m_opts.copy_strings);
+      Term t;
+      return B::make_existing_atom_len(m_env, s.data(), s.size(), &t)
+           ? t : make_span_term<B>(m_env, m_input_bin, m_beg, m_end, s, m_opts.copy_strings);
     }
     if (m_use_key_cache && is_input_span(s)) {
-      uint32_t h = KeyCache::hash_of(s.data(), s.size());
-      if (ERL_NIF_TERM cached = m_key_cache.lookup(s.data(), s.size(), h))
+      uint32_t h = KeyCache<B>::hash_of(s.data(), s.size());
+      if (Term cached = m_key_cache.lookup(s.data(), s.size(), h))
         return cached;
-      auto term = make_span_term(m_env, m_input_bin, m_beg, m_end, s, m_opts.copy_strings);
+      auto term = make_span_term<B>(m_env, m_input_bin, m_beg, m_end, s, m_opts.copy_strings);
       m_key_cache.insert(s.data(), s.size(), h, term);
       return term;
     }
-    return make_span_term(m_env, m_input_bin, m_beg, m_end, s, m_opts.copy_strings);
+    return make_span_term<B>(m_env, m_input_bin, m_beg, m_end, s, m_opts.copy_strings);
   }
 
   // Parses a single scalar token at the current position (plain, single- or
   // double-quoted), returning the resolved Erlang term. `min_indent` bounds
   // multi-line plain scalar continuations. Sets m_err on failure (returns 0).
-  ERL_NIF_TERM parse_scalar(size_t min_indent) {
+  Term parse_scalar(size_t min_indent) {
     if (at_end()) return m_opts.null_term;
     char c = *m_p;
     std::string scratch;
     if (c == '\'') {
       std::string out;
-      if (!read_single_quoted(out, min_indent)) return 0;
-      return make_binary(m_env, out);
+      if (!read_single_quoted(out, min_indent)) return B::none();
+      return make_binary_term<B>(m_env, out);
     }
     if (c == '"') {
       std::string out;
-      if (!read_double_quoted(out, min_indent)) return 0;
-      return make_binary(m_env, out);
+      if (!read_double_quoted(out, min_indent)) return B::none();
+      return make_binary_term<B>(m_env, out);
     }
     std::string_view s = read_plain_scalar(min_indent, scratch);
     return resolve_plain_scalar(s);
@@ -975,7 +948,7 @@ private:
   //   - a scalar / nested flow value -> parse it inline
   // `min_indent` is the indent column of the current container (mapping or
   // sequence) — used to bound plain scalar continuations.
-  ERL_NIF_TERM parse_node(size_t min_indent) {
+  Term parse_node(size_t min_indent) {
     skip_blanks();
     if (at_end() || is_break(*m_p) || *m_p == '#') {
       // Empty inline value -> look for a nested block on following lines.
@@ -1008,9 +981,9 @@ private:
     // Anchor: '&name' binds the node that follows; alias: '*name' reuses it.
     if (*m_p == '&') {
       std::string name;
-      if (!read_anchor_name(name)) return 0;
-      ERL_NIF_TERM v = parse_node(min_indent);
-      if (!v) return 0;
+      if (!read_anchor_name(name)) return B::none();
+      Term v = parse_node(min_indent);
+      if (!v) return B::none();
       m_anchors[name] = v;
       return v;
     }
@@ -1023,9 +996,9 @@ private:
 
     // Inline flow collection ("a: [1, 2]" / "- {k: v}").
     if (*m_p == '[' || *m_p == '{') {
-      ERL_NIF_TERM v = parse_flow_node();
-      if (!v) return 0;
-      if (!check_flow_line_end()) return 0;
+      Term v = parse_flow_node();
+      if (!v) return B::none();
+      if (!check_flow_line_end()) return B::none();
       return v;
     }
 
@@ -1060,9 +1033,9 @@ private:
   // column `indent` of the *current* line (e.g. right after a sequence
   // dash's "- " prefix, as in "- a: 1" or "- - 1") — the usual
   // skip-to-line-start / indentation check is skipped for the first entry.
-  ERL_NIF_TERM parse_block(size_t indent, bool at_line_start = true) {
+  Term parse_block(size_t indent, bool at_line_start = true) {
     DepthGuard guard(this);
-    if (!guard.ok()) { m_err = "exceeded maximum nesting depth"; return 0; }
+    if (!guard.ok()) { m_err = "exceeded maximum nesting depth"; return B::none(); }
 
     const char* p;
     if (at_line_start) {
@@ -1077,9 +1050,9 @@ private:
     // A flow collection on its own line ("a:\n  [1, 2]").
     if (p < m_end && (*p == '[' || *p == '{')) {
       m_p = p;
-      ERL_NIF_TERM v = parse_flow_node();
-      if (!v) return 0;
-      if (!check_flow_line_end()) return 0;
+      Term v = parse_flow_node();
+      if (!v) return B::none();
+      if (!check_flow_line_end()) return B::none();
       return v;
     }
 
@@ -1090,8 +1063,8 @@ private:
 
   // Parses a block sequence: a run of `- item` lines all indented at `indent`.
   // See parse_block for the meaning of `at_line_start`.
-  ERL_NIF_TERM parse_sequence(size_t indent, bool at_line_start = true) {
-    SmallTermVec<16> items;
+  Term parse_sequence(size_t indent, bool at_line_start = true) {
+    SmallTermVec<16, B> items;
     bool first = !at_line_start;
     for (;;) {
       const char* line_start_p = m_p;
@@ -1114,17 +1087,17 @@ private:
       // of plain scalars, nested blocks on following lines, and block
       // scalar content all only need to be indented past the dash
       // ("- foo\n  bar" folds; "- |\n  x" is content; "-\n a: 1" nests).
-      ERL_NIF_TERM v = parse_node(indent);
-      if (!v) return 0;
+      Term v = parse_node(indent);
+      if (!v) return B::none();
       items.push_back(v);
     }
-    return enif_make_list_from_array(m_env, items.data(), unsigned(items.size()));
+    return B::make_list_from_array(m_env, items.data(), items.size());
   }
 
   // Parses a block mapping: a run of `key: value` lines all indented at
   // `indent`. See parse_block for the meaning of `at_line_start`.
-  ERL_NIF_TERM parse_mapping(size_t indent, bool at_line_start = true) {
-    SmallTermVec<16> ks, vs;
+  Term parse_mapping(size_t indent, bool at_line_start = true) {
+    SmallTermVec<16, B> ks, vs;
     bool first = !at_line_start;
     for (;;) {
       const char* line_start_p = m_p;
@@ -1139,39 +1112,39 @@ private:
         { m_p = line_start_p; break; } // sequence item at this indent — not part of this mapping
 
       // Parse the key (plain or quoted scalar, up to ':').
-      ERL_NIF_TERM key_term;
+      Term key_term;
       std::string scratch;
       if (*m_p == '[' || *m_p == '{') {
         m_err = "flow collection keys are not supported";
-        return 0;
+        return B::none();
       }
       if (*m_p == '\'') {
         std::string out;
-        if (!read_single_quoted(out, indent)) return 0;
+        if (!read_single_quoted(out, indent)) return B::none();
         key_term = make_key_term(out);
       } else if (*m_p == '"') {
         std::string out;
-        if (!read_double_quoted(out, indent)) return 0;
+        if (!read_double_quoted(out, indent)) return B::none();
         key_term = make_key_term(out);
       } else {
         std::string_view k = read_plain_key(indent);
-        if (m_err.size()) return 0;
+        if (m_err.size()) return B::none();
         key_term = make_key_term(k);
       }
 
       skip_blanks();
-      if (at_end() || *m_p != ':') { m_err = "expected ':' after mapping key"; return 0; }
+      if (at_end() || *m_p != ':') { m_err = "expected ':' after mapping key"; return B::none(); }
       ++m_p;
 
-      ERL_NIF_TERM val = parse_node(indent);
-      if (!val) return 0;
+      Term val = parse_node(indent);
+      if (!val) return B::none();
 
       ks.push_back(key_term);
       vs.push_back(val);
     }
 
-    [[maybe_unused]] auto map = vs.to_erl_map<true>(m_env, ks);
-    assert(map != 0);
+    [[maybe_unused]] auto map = vs.to_erl_map(m_env, ks);
+    assert(map);
     return map;
   }
 
@@ -1292,15 +1265,15 @@ private:
 
   // Parses a single node in flow context: a nested flow collection, a quoted
   // scalar, or a plain scalar. m_p may be at leading whitespace.
-  ERL_NIF_TERM parse_flow_node() {
+  Term parse_flow_node() {
     skip_flow_ws();
-    if (at_end()) [[unlikely]] { m_err = "unexpected end of input in flow context"; return 0; }
+    if (at_end()) [[unlikely]] { m_err = "unexpected end of input in flow context"; return B::none(); }
     char c = *m_p;
     if (c == '&') {
       std::string name;
-      if (!read_anchor_name(name)) return 0;
-      ERL_NIF_TERM v = parse_flow_node();
-      if (!v) return 0;
+      if (!read_anchor_name(name)) return B::none();
+      Term v = parse_flow_node();
+      if (!v) return B::none();
       m_anchors[name] = v;
       return v;
     }
@@ -1309,15 +1282,15 @@ private:
     if (c == '{') return parse_flow_mapping();
     if (c == '\'') {
       std::string out;
-      if (!read_single_quoted(out, 0)) return 0;
-      return make_binary(m_env, out);
+      if (!read_single_quoted(out, 0)) return B::none();
+      return make_binary_term<B>(m_env, out);
     }
     if (c == '"') {
       std::string out;
-      if (!read_double_quoted(out, 0)) return 0;
-      return make_binary(m_env, out);
+      if (!read_double_quoted(out, 0)) return B::none();
+      return make_binary_term<B>(m_env, out);
     }
-    if (!check_no_block_in_flow()) return 0;
+    if (!check_no_block_in_flow()) return B::none();
     std::string scratch;
     std::string_view s = read_flow_plain_scalar(scratch);
     return resolve_plain_scalar(s);
@@ -1326,7 +1299,7 @@ private:
   // Parses one flow-sequence entry. Supports the single-pair mapping
   // shorthand `[key: value, ...]`, where the entry decodes to a one-entry
   // map (PyYAML-compatible: `[a: 1, b: 2]` -> [#{a=>1}, #{b=>2}]).
-  ERL_NIF_TERM parse_flow_seq_entry() {
+  Term parse_flow_seq_entry() {
     char c = *m_p;
     // Anchored or aliased entries take the plain-node path (an anchored
     // single-pair `[&a k: v]` is not supported).
@@ -1337,13 +1310,13 @@ private:
     std::string scratch;
     std::string_view s;
     if (c == '\'') {
-      if (!read_single_quoted(qout, 0)) return 0;
+      if (!read_single_quoted(qout, 0)) return B::none();
       s = qout;
     } else if (c == '"') {
-      if (!read_double_quoted(qout, 0)) return 0;
+      if (!read_double_quoted(qout, 0)) return B::none();
       s = qout;
     } else {
-      if (!check_no_block_in_flow()) return 0;
+      if (!check_no_block_in_flow()) return B::none();
       s = read_flow_plain_scalar(scratch);
     }
 
@@ -1354,112 +1327,112 @@ private:
       // Single-pair mapping entry.
       ++m_p;
       skip_flow_ws();
-      ERL_NIF_TERM val = m_opts.null_term;
-      if (at_end()) [[unlikely]] { m_err = "unterminated flow sequence"; return 0; }
+      Term val = m_opts.null_term;
+      if (at_end()) [[unlikely]] { m_err = "unterminated flow sequence"; return B::none(); }
       if (*m_p != ',' && *m_p != ']') {
         val = parse_flow_node();
-        if (!val) return 0;
+        if (!val) return B::none();
       }
-      ERL_NIF_TERM map = enif_make_new_map(m_env), next;
-      enif_make_map_put(m_env, map, make_key_term(s), val, &next);
+      Term map = B::make_new_map(m_env), next;
+      B::make_map_put(m_env, std::move(map), make_key_term(s), val, &next);
       return next;
     }
 
-    return quoted ? make_binary(m_env, s) : resolve_plain_scalar(s);
+    return quoted ? make_binary_term<B>(m_env, s) : resolve_plain_scalar(s);
   }
 
   // Parses a flow sequence `[a, b, ...]`. m_p is at the opening '['; on
   // success m_p is past the closing ']'. Trailing commas are allowed.
-  ERL_NIF_TERM parse_flow_sequence() {
+  Term parse_flow_sequence() {
     DepthGuard guard(this);
-    if (!guard.ok()) [[unlikely]] { m_err = "exceeded maximum nesting depth"; return 0; }
+    if (!guard.ok()) [[unlikely]] { m_err = "exceeded maximum nesting depth"; return B::none(); }
 
     ++m_p; // consume '['
-    SmallTermVec<16> items;
+    SmallTermVec<16, B> items;
     for (;;) {
       skip_flow_ws();
-      if (at_end()) [[unlikely]] { m_err = "unterminated flow sequence"; return 0; }
+      if (at_end()) [[unlikely]] { m_err = "unterminated flow sequence"; return B::none(); }
       if (*m_p == ']') { ++m_p; break; }
-      if (*m_p == ',') [[unlikely]] { m_err = "unexpected ',' in flow sequence"; return 0; }
+      if (*m_p == ',') [[unlikely]] { m_err = "unexpected ',' in flow sequence"; return B::none(); }
 
-      ERL_NIF_TERM v = parse_flow_seq_entry();
-      if (!v) return 0;
+      Term v = parse_flow_seq_entry();
+      if (!v) return B::none();
       items.push_back(v);
 
       skip_flow_ws();
-      if (at_end()) [[unlikely]] { m_err = "unterminated flow sequence"; return 0; }
+      if (at_end()) [[unlikely]] { m_err = "unterminated flow sequence"; return B::none(); }
       if (*m_p == ',') { ++m_p; continue; }
       if (*m_p == ']') [[likely]] { ++m_p; break; }
       m_err = "expected ',' or ']' in flow sequence";
-      return 0;
+      return B::none();
     }
-    return enif_make_list_from_array(m_env, items.data(), unsigned(items.size()));
+    return B::make_list_from_array(m_env, items.data(), items.size());
   }
 
   // Parses a flow mapping `{k: v, ...}`. m_p is at the opening '{'; on
   // success m_p is past the closing '}'. Trailing commas are allowed; a key
   // without ': value' gets a null value (`{a, b}`).
-  ERL_NIF_TERM parse_flow_mapping() {
+  Term parse_flow_mapping() {
     DepthGuard guard(this);
-    if (!guard.ok()) [[unlikely]] { m_err = "exceeded maximum nesting depth"; return 0; }
+    if (!guard.ok()) [[unlikely]] { m_err = "exceeded maximum nesting depth"; return B::none(); }
 
     ++m_p; // consume '{'
-    SmallTermVec<16> ks, vs;
+    SmallTermVec<16, B> ks, vs;
     for (;;) {
       skip_flow_ws();
-      if (at_end()) [[unlikely]] { m_err = "unterminated flow mapping"; return 0; }
+      if (at_end()) [[unlikely]] { m_err = "unterminated flow mapping"; return B::none(); }
       if (*m_p == '}') { ++m_p; break; }
-      if (*m_p == ',') [[unlikely]] { m_err = "unexpected ',' in flow mapping"; return 0; }
+      if (*m_p == ',') [[unlikely]] { m_err = "unexpected ',' in flow mapping"; return B::none(); }
 
       // Key: a plain or quoted scalar (collection/complex keys unsupported).
       char c = *m_p;
-      ERL_NIF_TERM key_term;
+      Term key_term;
       bool quoted = (c == '\'' || c == '"');
       if (c == '[' || c == '{') [[unlikely]] {
         m_err = "flow collection keys are not supported";
-        return 0;
+        return B::none();
       } else if (c == '\'') {
         std::string out;
-        if (!read_single_quoted(out, 0)) return 0;
+        if (!read_single_quoted(out, 0)) return B::none();
         key_term = make_key_term(out);
       } else if (c == '"') {
         std::string out;
-        if (!read_double_quoted(out, 0)) return 0;
+        if (!read_double_quoted(out, 0)) return B::none();
         key_term = make_key_term(out);
       } else {
-        if (!check_no_block_in_flow()) return 0;
+        if (!check_no_block_in_flow()) return B::none();
         std::string scratch;
         std::string_view s = read_flow_plain_scalar(scratch);
         if (s.empty() && (at_end() || *m_p != ':')) [[unlikely]] {
           m_err = "expected mapping key in flow mapping";
-          return 0;
+          return B::none();
         }
         key_term = make_key_term(s);
       }
 
       if (quoted) skip_blanks();
-      ERL_NIF_TERM val = m_opts.null_term;
+      Term val = m_opts.null_term;
       if (m_p < m_end && *m_p == ':') {
         ++m_p;
         skip_flow_ws();
-        if (at_end()) [[unlikely]] { m_err = "unterminated flow mapping"; return 0; }
+        if (at_end()) [[unlikely]] { m_err = "unterminated flow mapping"; return B::none(); }
         if (*m_p != ',' && *m_p != '}') {
           val = parse_flow_node();
-          if (!val) return 0;
+          if (!val) return B::none();
         }
       }
       ks.push_back(key_term);
       vs.push_back(val);
 
       skip_flow_ws();
-      if (at_end()) [[unlikely]] { m_err = "unterminated flow mapping"; return 0; }
+      if (at_end()) [[unlikely]] { m_err = "unterminated flow mapping"; return B::none(); }
       if (*m_p == ',') { ++m_p; continue; }
       if (*m_p == '}') { ++m_p; break; }
       m_err = "expected ',' or '}' in flow mapping";
-      return 0;
+      return B::none();
     }
 
-    [[maybe_unused]] auto map = vs.to_erl_map<true>(m_env, ks);
+    [[maybe_unused]] auto map = vs.to_erl_map(m_env, ks);
     assert(map);
     return map;
   }
@@ -1526,28 +1499,32 @@ private:
 // characters, and double-quoted (with full escaping) otherwise.
 //-----------------------------------------------------------------------------
 
-struct YAMLEncoder {
-  YAMLEncoder(ErlNifEnv* env, const YAMLEncodeOpts& opts, OutBuf& out)
+template <class B>
+struct YAMLEncoderT {
+  using Term = typename B::Term;
+  using Env  = typename B::Env;
+
+  YAMLEncoderT(Env* env, const YAMLEncodeOptsT<B>& opts, OutBuf& out)
     : m_env(env), m_opts(opts), m_out(out), m_err(nullptr), m_err_term(0)
   {}
 
-  ErlNifEnv*   env()       const { return m_env;      }
+  Env*   env()       const { return m_env;      }
   const char*  err()       const { return m_err;      }
-  ERL_NIF_TERM err_term()  const { return m_err_term; }
+  Term err_term()  const { return m_err_term; }
 
   // Output budget in bytes; see JSONEncoder::set_budget.
   void set_budget(size_t budget) { m_budget = budget; }
   bool budget_exceeded() const   { return m_over_budget; }
 
-  bool encode(ERL_NIF_TERM term) {
+  bool encode(Term term) {
     if (!encode_node(term, 0)) return false;
     m_out.push('\n');
     return true;
   }
 
 private:
-  ErlNifEnv*            m_env;
-  const YAMLEncodeOpts& m_opts;
+  Env*            m_env;
+  const YAMLEncodeOptsT<B>& m_opts;
   OutBuf&               m_out;
   size_t                m_budget = SIZE_MAX;
   bool                  m_over_budget = false;
@@ -1571,7 +1548,7 @@ private:
   }
   char                  m_atom_buf[256];
   const char*           m_err;
-  ERL_NIF_TERM          m_err_term;
+  Term          m_err_term;
 
   // -------------------------------------------------------------------------
   // Scalar string analysis / emission
@@ -1782,45 +1759,45 @@ private:
   // a mapping key, per the same-indent convention the decoder accepts).
   // -------------------------------------------------------------------------
 
-  bool encode_node(ERL_NIF_TERM term, size_t indent) {
+  bool encode_node(Term term, size_t indent) {
     if (over_budget(0)) [[unlikely]] return error("output budget exceeded", term);
-    switch (fast_term_type(m_env, term)) {
-      case ERL_NIF_TERM_TYPE_BITSTRING: {
-        ErlNifBinary bin;
-        if (!enif_inspect_binary(m_env, term, &bin)) return false;
-        if (over_budget(bin.size)) [[unlikely]] return error("output budget exceeded", term);
-        emit_string_scalar({reinterpret_cast<const char*>(bin.data), bin.size});
+    switch (B::term_kind(m_env, term)) {
+      case TermKind::Bitstring: {
+        typename B::Bytes bin;
+        if (!B::inspect_binary(m_env, term, &bin)) return false;
+        if (over_budget(B::bytes_size(bin))) [[unlikely]] return error("output budget exceeded", term);
+        emit_string_scalar({reinterpret_cast<const char*>(B::bytes_data(bin)), B::bytes_size(bin)});
         return true;
       }
 
-      case ERL_NIF_TERM_TYPE_INTEGER:
-        return glz::BigInt::encode(m_env, term, m_out);
+      case TermKind::Integer:
+        return glz::BigIntT<B>::encode(m_env, term, m_out);
 
-      case ERL_NIF_TERM_TYPE_FLOAT:
+      case TermKind::Float:
         return encode_float(term);
 
-      case ERL_NIF_TERM_TYPE_ATOM:
+      case TermKind::Atom:
         return encode_atom(term);
 
-      case ERL_NIF_TERM_TYPE_MAP: {
+      case TermKind::Map: {
         size_t size;
-        enif_get_map_size(m_env, term, &size);
+        B::get_map_size(m_env, term, &size);
         if (size == 0) { m_out.push("{}", 2); return true; }
         return encode_map(term, indent);
       }
 
-      case ERL_NIF_TERM_TYPE_LIST:
-        if (enif_is_empty_list(m_env, term)) { m_out.push("[]", 2); return true; }
+      case TermKind::List:
+        if (B::is_empty_list(m_env, term)) { m_out.push("[]", 2); return true; }
         return encode_sequence(term, indent);
 
-      case ERL_NIF_TERM_TYPE_TUPLE: {
+      case TermKind::Tuple: {
         // {[{K,V}...]} proplist -> mapping
-        int arity; const ERL_NIF_TERM* tp;
-        enif_get_tuple(m_env, term, &arity, &tp);
-        if (arity != 1 || !enif_is_list(m_env, tp[0])) [[unlikely]]
+        int arity; const Term* tp;
+        B::get_tuple(m_env, term, &arity, &tp);
+        if (arity != 1 || !B::is_list(m_env, tp[0])) [[unlikely]]
           return error("tuple is not an object", term);
 
-        if (enif_is_empty_list(m_env, tp[0])) {
+        if (B::is_empty_list(m_env, tp[0])) {
           m_out.push("{}", 2);
           return true;
         }
@@ -1832,9 +1809,9 @@ private:
     }
   }
 
-  bool encode_float(ERL_NIF_TERM term) {
+  bool encode_float(Term term) {
     double d;
-    if (!enif_get_double(m_env, term, &d)) return false;
+    if (!B::get_double(m_env, term, &d)) return false;
     if (std::isnan(d)) { m_out.push(".nan", 4); return true; }
     if (std::isinf(d)) {
       if (d < 0) m_out.push("-.inf", 5);
@@ -1846,17 +1823,17 @@ private:
     return true;
   }
 
-  bool encode_atom(ERL_NIF_TERM term) {
-    if (m_opts.null_term && enif_is_identical(term, m_opts.null_term)) { m_out.push("null", 4); return true; }
-    if (enif_is_identical(term, AM_TRUE))         { m_out.push("true",  4); return true; }
-    if (enif_is_identical(term, AM_FALSE))        { m_out.push("false", 5); return true; }
-    if (enif_is_identical(term, AM_NULL))         { m_out.push("null",  4); return true; }
-    if (enif_is_identical(term, AM_NIL))          { m_out.push("null",  4); return true; }
-    if (enif_is_identical(term, AM_INFINITY))     { m_out.push(".inf",  4); return true; }
-    if (enif_is_identical(term, AM_NEG_INFINITY)) { m_out.push("-.inf", 5); return true; }
-    if (enif_is_identical(term, AM_NAN))          { m_out.push(".nan",  4); return true; }
+  bool encode_atom(Term term) {
+    if (m_opts.null_term && B::is_identical(term, m_opts.null_term)) { m_out.push("null", 4); return true; }
+    if (B::is_identical(term, B::am_true()))         { m_out.push("true",  4); return true; }
+    if (B::is_identical(term, B::am_false()))        { m_out.push("false", 5); return true; }
+    if (B::is_identical(term, B::am_null()))         { m_out.push("null",  4); return true; }
+    if (B::is_identical(term, B::am_nil()))          { m_out.push("null",  4); return true; }
+    if (B::is_identical(term, B::am_infinity()))     { m_out.push(".inf",  4); return true; }
+    if (B::is_identical(term, B::am_neg_infinity())) { m_out.push("-.inf", 5); return true; }
+    if (B::is_identical(term, B::am_nan()))          { m_out.push(".nan",  4); return true; }
     std::string_view sv;
-    if (!atom_to_sv(m_env, term, m_atom_buf, sizeof(m_atom_buf), sv)) return false;
+    if (!atom_to_sv<B>(m_env, term, m_atom_buf, sizeof(m_atom_buf), sv)) return false;
     emit_string_scalar(sv);
     return true;
   }
@@ -1871,27 +1848,27 @@ private:
   // the key itself). Scalars are written inline after "key: "; collections
   // start on the next line(s): nested mappings indent to indent+2, nested
   // sequences are placed at the same `indent` (same-indent convention).
-  bool encode_map_value(ERL_NIF_TERM term, size_t indent) {
-    switch (fast_term_type(m_env, term)) {
-      case ERL_NIF_TERM_TYPE_MAP: {
+  bool encode_map_value(Term term, size_t indent) {
+    switch (B::term_kind(m_env, term)) {
+      case TermKind::Map: {
         size_t size;
-        enif_get_map_size(m_env, term, &size);
+        B::get_map_size(m_env, term, &size);
         if (size == 0) { m_out.push(" {}", 3); return true; }
         m_out.push('\n');
         return encode_map(term, indent + 2);
       }
-      case ERL_NIF_TERM_TYPE_LIST: {
-        if (enif_is_empty_list(m_env, term)) { m_out.push(" []", 3); return true; }
+      case TermKind::List: {
+        if (B::is_empty_list(m_env, term)) { m_out.push(" []", 3); return true; }
         m_out.push('\n');
         return encode_sequence(term, indent);
       }
-      case ERL_NIF_TERM_TYPE_TUPLE: {
-        int arity; const ERL_NIF_TERM* tp;
-        enif_get_tuple(m_env, term, &arity, &tp);
-        if (arity != 1 || !enif_is_list(m_env, tp[0])) [[unlikely]]
+      case TermKind::Tuple: {
+        int arity; const Term* tp;
+        B::get_tuple(m_env, term, &arity, &tp);
+        if (arity != 1 || !B::is_list(m_env, tp[0])) [[unlikely]]
           return error("tuple is not an object", term);
 
-        if (enif_is_empty_list(m_env, tp[0])) {
+        if (B::is_empty_list(m_env, tp[0])) {
           m_out.push(" {}", 3);
           return true;
         }
@@ -1911,13 +1888,13 @@ private:
   // `at_line_start` is false when the first entry continues a line already
   // begun by the caller (e.g. right after "- " for a mapping that is a
   // sequence item) — in that case the first entry's indent is skipped.
-  bool encode_map(ERL_NIF_TERM term, size_t indent, bool at_line_start = true) {
+  bool encode_map(Term term, size_t indent, bool at_line_start = true) {
     if (m_depth >= MAX_DEPTH) [[unlikely]] return error("exceeded maximum nesting depth", term);
     DepthScope depth_scope(m_depth);
-    auto iter = MapIterator::create(m_env, term);
+    auto iter = B::MapIter::create(m_env, term);
     if (!iter) return false;
 
-    ERL_NIF_TERM k, v;
+    Term k, v;
     bool first = true;
     while (iter->get_pair(&k, &v)) {
       if (!first || at_line_start) { if (!first) m_out.push('\n'); push_indent(m_out, indent); }
@@ -1928,40 +1905,40 @@ private:
     return true;
   }
 
-  bool encode_proplist(ERL_NIF_TERM list, size_t indent, bool at_line_start = true) {
+  bool encode_proplist(Term list, size_t indent, bool at_line_start = true) {
     if (m_depth >= MAX_DEPTH) [[unlikely]] return error("exceeded maximum nesting depth", list);
     DepthScope depth_scope(m_depth);
-    ERL_NIF_TERM h, t = list;
+    Term h, t = list;
     bool first = true;
-    while (enif_get_list_cell(m_env, t, &h, &t)) {
-      int pa; const ERL_NIF_TERM* pp;
-      if (!enif_get_tuple(m_env, h, &pa, &pp) || pa != 2) [[unlikely]]
+    while (B::get_list_cell(m_env, t, &h, &t)) {
+      int pa; const Term* pp;
+      if (!B::get_tuple(m_env, h, &pa, &pp) || pa != 2) [[unlikely]]
         return error("proplist element is not a 2-tuple", h);
       if (!first || at_line_start) { if (!first) m_out.push('\n'); push_indent(m_out, indent); }
       first = false;
       if (!encode_key(pp[0]) || !encode_map_value(pp[1], indent)) return false;
     }
-    if (!enif_is_empty_list(m_env, t)) [[unlikely]]
+    if (!B::is_empty_list(m_env, t)) [[unlikely]]
       return error("cannot encode improper list as proplist", t);
     return true;
   }
 
-  bool encode_key(ERL_NIF_TERM k) {
-    switch (fast_term_type(m_env, k)) {
-      case ERL_NIF_TERM_TYPE_BITSTRING: {
-        ErlNifBinary bin;
-        if (!enif_inspect_binary(m_env, k, &bin)) return false;
-        emit_string_scalar({reinterpret_cast<const char*>(bin.data), bin.size});
+  bool encode_key(Term k) {
+    switch (B::term_kind(m_env, k)) {
+      case TermKind::Bitstring: {
+        typename B::Bytes bin;
+        if (!B::inspect_binary(m_env, k, &bin)) return false;
+        emit_string_scalar({reinterpret_cast<const char*>(B::bytes_data(bin)), B::bytes_size(bin)});
         break;
       }
-      case ERL_NIF_TERM_TYPE_ATOM: {
+      case TermKind::Atom: {
         std::string_view sv;
-        if (!atom_to_sv(m_env, k, m_atom_buf, sizeof(m_atom_buf), sv)) return false;
+        if (!atom_to_sv<B>(m_env, k, m_atom_buf, sizeof(m_atom_buf), sv)) return false;
         emit_string_scalar(sv);
         break;
       }
-      case ERL_NIF_TERM_TYPE_INTEGER:
-        if (!glz::BigInt::encode(m_env, k, m_out)) return false;
+      case TermKind::Integer:
+        if (!glz::BigIntT<B>::encode(m_env, k, m_out)) return false;
         break;
       default:
         return error("unsupported map key type", k);
@@ -1973,43 +1950,43 @@ private:
   // Sequence items are placed at `indent` (the same column as the mapping
   // key that owns the sequence, or 0 at the document root), each starting
   // with "- ". Nested mappings under a "- " continue at indent+2.
-  bool encode_sequence(ERL_NIF_TERM list, size_t indent) {
+  bool encode_sequence(Term list, size_t indent) {
     if (m_depth >= MAX_DEPTH) [[unlikely]] return error("exceeded maximum nesting depth", list);
     DepthScope depth_scope(m_depth);
-    ERL_NIF_TERM h, t = list;
+    Term h, t = list;
     bool first = true;
-    while (enif_get_list_cell(m_env, t, &h, &t)) {
+    while (B::get_list_cell(m_env, t, &h, &t)) {
       if (!first) m_out.push('\n');
       first = false;
       push_indent(m_out, indent);
       m_out.push("- ", 2);
       if (!encode_item(h, indent + 2)) return false;
     }
-    if (!enif_is_empty_list(m_env, t)) [[unlikely]]
+    if (!B::is_empty_list(m_env, t)) [[unlikely]]
       return error("cannot encode improper list as sequence", t);
     return true;
   }
 
   // Encodes a sequence item, which sits right after "- " on the dash's line.
-  bool encode_item(ERL_NIF_TERM term, size_t indent) {
-    switch (fast_term_type(m_env, term)) {
-      case ERL_NIF_TERM_TYPE_MAP: {
+  bool encode_item(Term term, size_t indent) {
+    switch (B::term_kind(m_env, term)) {
+      case TermKind::Map: {
         size_t size;
-        enif_get_map_size(m_env, term, &size);
+        B::get_map_size(m_env, term, &size);
         if (size == 0) { m_out.push("{}", 2); return true; }
         return encode_map(term, indent, false);
       }
-      case ERL_NIF_TERM_TYPE_LIST: {
-        if (enif_is_empty_list(m_env, term)) { m_out.push("[]", 2); return true; }
+      case TermKind::List: {
+        if (B::is_empty_list(m_env, term)) { m_out.push("[]", 2); return true; }
         // A nested sequence item: "- - ..." (the inner sequence's first
         // dash immediately follows this item's "- ").
         return encode_sequence_inline(term, indent);
       }
-      case ERL_NIF_TERM_TYPE_TUPLE: {
-        int arity; const ERL_NIF_TERM* tp;
-        enif_get_tuple(m_env, term, &arity, &tp);
-        if (arity == 1 && enif_is_list(m_env, tp[0])) {
-          if (enif_is_empty_list(m_env, tp[0])) { m_out.push("{}", 2); return true; }
+      case TermKind::Tuple: {
+        int arity; const Term* tp;
+        B::get_tuple(m_env, term, &arity, &tp);
+        if (arity == 1 && B::is_list(m_env, tp[0])) {
+          if (B::is_empty_list(m_env, tp[0])) { m_out.push("{}", 2); return true; }
           return encode_proplist(tp[0], indent, false);
         }
         return false;
@@ -2022,18 +1999,18 @@ private:
   // A sequence nested directly inside another sequence's item: the first
   // "- " has already been written by the caller; subsequent items continue
   // on their own line at `indent` ("- - first\n  - second").
-  bool encode_sequence_inline(ERL_NIF_TERM list, size_t indent) {
+  bool encode_sequence_inline(Term list, size_t indent) {
     if (m_depth >= MAX_DEPTH) [[unlikely]] return error("exceeded maximum nesting depth", list);
     DepthScope depth_scope(m_depth);
-    ERL_NIF_TERM h, t = list;
+    Term h, t = list;
     bool first = true;
-    while (enif_get_list_cell(m_env, t, &h, &t)) {
+    while (B::get_list_cell(m_env, t, &h, &t)) {
       if (!first) { m_out.push('\n'); push_indent(m_out, indent); }
       m_out.push("- ", 2);
       if (!encode_item(h, indent + 2)) return false;
       first = false;
     }
-    if (!enif_is_empty_list(m_env, t)) [[unlikely]]
+    if (!B::is_empty_list(m_env, t)) [[unlikely]]
       return error("cannot encode improper list as sequence", t);
     return true;
   }
@@ -2041,7 +2018,7 @@ private:
   // Each nesting level reports failure through here as the error unwinds.
   // Keep the first (innermost) error, so the real cause survives the unwind.
   template <int N>
-  bool error(const char (&err)[N], ERL_NIF_TERM term) {
+  bool error(const char (&err)[N], Term term) {
     if (!m_err) {
       m_err      = err;
       m_err_term = term;

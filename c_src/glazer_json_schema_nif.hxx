@@ -7,6 +7,7 @@
 //-----------------------------------------------------------------------------
 #pragma once
 
+#include "glazer_nif_types.hpp"
 #include "glazer_json_schema_nif.hpp"
 #include "glazer_json_schema_stream.hpp"
 
@@ -204,17 +205,17 @@ bool parse_validation_options(
         auto val = tuple_items[1];
 
         if (enif_is_identical(key, AM_MAX_DEPTH)) {
-          ErlNifSInt64 max_depth_val;
+          NifSInt64 max_depth_val;
           if (enif_get_int64(env, val, &max_depth_val))
             opts.max_depth = static_cast<size_t>(max_depth_val);
         } else if (enif_is_identical(key, AM_MAX_ERRORS)) {
-          ErlNifSInt64 max_errors_val;
+          NifSInt64 max_errors_val;
           if (enif_get_int64(env, val, &max_errors_val)) {
             opts.max_errors = static_cast<size_t>(max_errors_val);
             opts.max_errors_set = true;
           }
         } else if (enif_is_identical(key, AM_TIMEOUT_MS)) {
-          ErlNifSInt64 timeout_val;
+          NifSInt64 timeout_val;
           if (enif_get_int64(env, val, &timeout_val))
             opts.timeout_ms = static_cast<int>(timeout_val);
         }
@@ -271,7 +272,7 @@ inline ERL_NIF_TERM validate_impl(ErlNifEnv* env, int argc, const ERL_NIF_TERM a
       // Re-run this NIF on a dirty CPU scheduler; the arguments are copied
       // into the job, so the terms stay valid there.
       return enif_schedule_nif(env, "glazer_schema_validate", ERL_NIF_DIRTY_JOB_CPU_BOUND,
-                               nif_validate_dirty, argc, argv);
+                               nif_guard<nif_validate_dirty>, argc, argv);
     }
   }
 

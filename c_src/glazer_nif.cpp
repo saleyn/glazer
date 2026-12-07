@@ -3,11 +3,15 @@
 // integer helpers. Entry points are implemented in nif_*.cpp.
 #include <erl_nif.h>
 
+#include "glazer_nif_types.hpp"
 #include "glazer_nif_api.hpp"
-#include "glazer_atoms.hpp"
+#include "glazer_atoms_nif.hpp"
 #include "glazer_bigint.hpp"
 #include "glazer_common.hpp"
 #include "glazer_regex.hpp"
+#ifdef GLAZER_HAVE_JQ
+#include "glazer_jq_loader.hpp"
+#endif
 
 namespace glz {
 
@@ -153,43 +157,58 @@ static int nif_load(ErlNifEnv* env, void** /*priv_data*/, ERL_NIF_TERM load_info
   return 0;
 }
 
+// The load callback is not a NIF, so nif_guard does not cover it. An exception
+// escaping it would abort the VM; report it as a failed load instead.
+static int nif_load_guard(ErlNifEnv* env, void** priv_data, ERL_NIF_TERM load_info)
+{
+  try {
+    return nif_load(env, priv_data, load_info);
+  } catch (const OutOfMemory& e) {
+    fprintf(stderr, "glazer: load failed: out of memory at %s\n", where(e.loc()).c_str());
+    return -1;
+  } catch (const std::exception& e) {
+    fprintf(stderr, "glazer: load failed: %s\n", e.what());
+    return -1;
+  }
+}
+
 static ErlNifFunc nif_funcs[] = {
   // JSON decoding/encoding
-  {"json_try_decode",    1, nif_json_try_decode,    0},
-  {"json_try_decode",    2, nif_json_try_decode,    0},
-  {"yaml_try_decode",    1, nif_yaml_try_decode,    0},
-  {"yaml_try_decode",    2, nif_yaml_try_decode,    0},
-  {"csv_try_decode",     1, nif_csv_try_decode,     0},
-  {"csv_try_decode",     2, nif_csv_try_decode,     0},
-  {"json_scan",          2, nif_json_scan,          0},
-  {"json_encode",        1, nif_json_encode,        0},
-  {"json_encode",        2, nif_json_encode,        0},
-  {"json_try_encode",    2, nif_json_try_encode,    0},
-  {"json_encode_ndjson", 1, nif_json_encode_ndjson, 0},
-  {"json_encode_ndjson", 2, nif_json_encode_ndjson, 0},
-  {"yaml_encode",        1, nif_yaml_encode,        0},
-  {"yaml_encode",        2, nif_yaml_encode,        0},
-  {"csv_encode",         1, nif_csv_encode,         0},
-  {"csv_encode",         2, nif_csv_encode,         0},
-  {"json_minify",        1, nif_json_minify,        0},
-  {"json_prettify",      1, nif_json_prettify,      0},
-  {"json_query",         2, nif_json_query,         0},
-  {"json_query",         3, nif_json_query,         0},
-  {"encode_integer",     1, nif_encode_integer,     0},
-  {"try_decode_integer", 1, nif_try_decode_integer, 0},
-  {"nif_compile_path",   1, nif_compile_path,       0},
-  {"nif_info",           0, nif_info,               0},
+  {"json_try_decode",       1, nif_guard<nif_json_try_decode>,    0},
+  {"json_try_decode",       2, nif_guard<nif_json_try_decode>,    0},
+  {"yaml_try_decode",       1, nif_guard<nif_yaml_try_decode>,    0},
+  {"yaml_try_decode",       2, nif_guard<nif_yaml_try_decode>,    0},
+  {"csv_try_decode",        1, nif_guard<nif_csv_try_decode>,     0},
+  {"csv_try_decode",        2, nif_guard<nif_csv_try_decode>,     0},
+  {"json_scan",             2, nif_guard<nif_json_scan>,          0},
+  {"json_encode",           1, nif_guard<nif_json_encode>,        0},
+  {"json_encode",           2, nif_guard<nif_json_encode>,        0},
+  {"json_try_encode",       2, nif_guard<nif_json_try_encode>,    0},
+  {"json_encode_ndjson",    1, nif_guard<nif_json_encode_ndjson>, 0},
+  {"json_encode_ndjson",    2, nif_guard<nif_json_encode_ndjson>, 0},
+  {"yaml_encode",           1, nif_guard<nif_yaml_encode>,        0},
+  {"yaml_encode",           2, nif_guard<nif_yaml_encode>,        0},
+  {"csv_encode",            1, nif_guard<nif_csv_encode>,         0},
+  {"csv_encode",            2, nif_guard<nif_csv_encode>,         0},
+  {"json_minify",           1, nif_guard<nif_json_minify>,        0},
+  {"json_prettify",         1, nif_guard<nif_json_prettify>,      0},
+  {"json_query",            2, nif_guard<nif_json_query>,         0},
+  {"json_query",            3, nif_guard<nif_json_query>,         0},
+  {"encode_integer",        1, nif_guard<nif_encode_integer>,     0},
+  {"try_decode_integer",    1, nif_guard<nif_try_decode_integer>, 0},
+  {"nif_compile_path",      1, nif_guard<nif_compile_path>,       0},
+  {"nif_info",              0, nif_guard<nif_info>,               0},
 
   // Schema compilation and validation (JSON Schema documents, any term as data)
-  {"compile_schema", 1, nif_compile_schema, 0},
-  {"compile_schema", 2, nif_compile_schema, 0},
-  {"schema_validate",       2, nif_validate,       0},
-  {"schema_validate",       3, nif_validate,       0},
-  {"schema_validate_json",  2, nif_validate_json,  0},
-  {"schema_validate_term",  2, nif_validate_term,  0},
-  {"schema_validate_term",  3, nif_validate_term,  0},
+  {"compile_schema",        1, nif_guard<nif_compile_schema>,     0},
+  {"compile_schema",        2, nif_guard<nif_compile_schema>,     0},
+  {"schema_validate",       2, nif_guard<nif_validate>,           0},
+  {"schema_validate",       3, nif_guard<nif_validate>,           0},
+  {"schema_validate_json",  2, nif_guard<nif_validate_json>,      0},
+  {"schema_validate_term",  2, nif_guard<nif_validate_term>,      0},
+  {"schema_validate_term",  3, nif_guard<nif_validate_term>,      0},
 };
 
 } // namespace glz
 
-ERL_NIF_INIT(glazer, glz::nif_funcs, glz::nif_load, NULL, NULL, NULL)
+ERL_NIF_INIT(glazer, glz::nif_funcs, glz::nif_load_guard, NULL, NULL, NULL)

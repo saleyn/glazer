@@ -26,7 +26,7 @@ defmodule Glazer.JSON do
 
   See `:glazer_json.try_decode/2`.
   """
-  def decode(input), do: :glazer.json_try_decode(input, [:use_nil])
+  def decode(input), do: decode(input, [])
 
   @doc """
   Like `decode/1`, but with decode options (see `t::glazer_json.decode_opts/0`).
@@ -55,16 +55,7 @@ defmodule Glazer.JSON do
   See `:glazer_json.try_encode/2`.
   Raise `ArgumentError` on encoding failure.
   """
-  def encode(data, opts \\ []), do: :glazer.json_try_encode(data, [:use_nil | opts])
-
-  @doc """
-  Encode an Elixir term to a JSON binary, raising `Glazer.ParseError` if
-  `data` cannot be encoded. The atom `nil` is encoded as JSON `null`.
-
-  See `:glazer_json.try_encode/2`.
-  Raise `ArgumentError` on encoding failure.
-  """
-  def encode!(data), do: encode!(data, [])
+  defdelegate encode(data, opts \\ []), to: :glazer, as: :json_try_encode
 
   @doc """
   Like `encode!/1`, but with encode options (see `t::glazer_json.encode_opts/0`).
@@ -72,8 +63,8 @@ defmodule Glazer.JSON do
   See `:glazer_json.try_encode/2`.
   Raise `ArgumentError` on encoding failure.
   """
-  def encode!(data, opts) do
-    case :glazer.json_try_encode(data, [:use_nil | opts]) do
+  def encode!(data, opts \\ []) do
+    case :glazer.json_try_encode(data, opts) do
       {:ok, res} ->
         res
       {:error, {:encode_error, {reason, term}}} ->

@@ -24,7 +24,8 @@
 
 #include <erl_nif.h>
 
-#include "glazer_atoms.hpp"
+#include "glazer_nif_types.hpp"
+#include "glazer_atoms_nif.hpp"
 #include "glazer_common.hpp"
 #include "glazer_json_schema.hpp"
 #include "glazer_json_schema_compiler.hpp"

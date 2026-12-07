@@ -26,10 +26,8 @@
 #include <string_view>
 #include <vector>
 
-#include <erl_nif.h>
 
 #include "vendors/glazer_atof.hpp"
-#include "glazer_atoms.hpp"
 #include "glazer_bigint.hpp"
 #include "vendors/glazer_ftoa.hpp"
 #include "glazer_common.hpp"
@@ -56,20 +54,24 @@ enum class CSVFieldType {
 enum class CSVOnFailure {
   binary,         // leave the original binary (default)
   raise,          // fail the whole decode with {invalid_field_value, Row, Col}
-  default_value,  // use CSVFieldSpec::default_term
+  default_value,  // use CSVFieldSpecT<B>::default_term
   null,           // use the configured null term (am_null)
 };
 
-struct CSVFieldSpec {
+template <class B>
+struct CSVFieldSpecT {
+  using Term  = typename B::Term;
+
   CSVFieldType type        = CSVFieldType::none;
   int          precision   = 0; // for floatp
   int64_t      scale       = 1; // for floatp
   std::string  format;          // for datetime (strptime-like)
   std::vector<std::string> atoms; // for {atom, ExistingAtoms}
   CSVOnFailure on_failure   = CSVOnFailure::binary;
-  ERL_NIF_TERM default_term = 0;  // for empty fields, or on_failure == default_value
+  Term default_term = B::none();  // for empty fields, or on_failure == default_value
   bool         has_default  = false;
 };
+
 
 //-----------------------------------------------------------------------------
 // Options
@@ -77,7 +79,10 @@ struct CSVFieldSpec {
 
 enum class CSVReturnKind { list, map, tuple };
 
-struct CSVDecodeOpts {
+template <class B>
+struct CSVDecodeOptsT {
+  using Term  = typename B::Term;
+
   char delimiter            = ',';
   bool headers              = false;         // bare `headers` atom or {headers, ...}
   bool hdr_atom             = false;         // {headers, atom}
@@ -85,9 +90,9 @@ struct CSVDecodeOpts {
   bool hdr_charlist         = false;         // {headers, charlist}
   CSVReturnKind return_kind = CSVReturnKind::list; // {return, list | map | tuple}
   bool explicit_headers     = false;         // {headers, [List]}: no header row in data
-  ERL_NIF_TERM null_term    = 0;
-  std::vector<ERL_NIF_TERM> header_list;     // populated when explicit_headers is true
-  std::vector<CSVFieldSpec> fields;
+  Term null_term    = B::none();
+  std::vector<typename B::Term> header_list;     // populated when explicit_headers is true
+  std::vector<CSVFieldSpecT<B>> fields;
   size_t skip_rows          = 0;             // {skip, N}: skip first N data rows
   size_t limit              = 0;             // {limit, N}: max data rows (0 = unlimited)
   // When true, fields are copied into fresh binaries instead of referencing
@@ -97,45 +102,47 @@ struct CSVDecodeOpts {
   bool copy_strings         = false;
 };
 
+
 // Parses a `field_type()`:
 //   integer | {float, Precision} | boolean | {datetime, InputFormat}
 //   | binary | charlist | existing_atom | {atom, ExistingAtoms :: list(atom())}
-inline bool parse_csv_field_type(ErlNifEnv* env, ERL_NIF_TERM term, CSVFieldSpec& spec)
+template <class B>
+inline bool parse_csv_field_type(typename B::Env* env, typename B::Term term, CSVFieldSpecT<B>& spec)
 {
-  if (enif_is_identical(term, AM_INTEGER))       { spec.type = CSVFieldType::integer;       return true; }
-  if (enif_is_identical(term, AM_BOOLEAN))       { spec.type = CSVFieldType::boolean;       return true; }
-  if (enif_is_identical(term, AM_BINARY))        { spec.type = CSVFieldType::binary;        return true; }
-  if (enif_is_identical(term, AM_CHARLIST))      { spec.type = CSVFieldType::charlist;      return true; }
-  if (enif_is_identical(term, AM_EXISTING_ATOM)) { spec.type = CSVFieldType::existing_atom; return true; }
+  if (B::is_identical(term, B::am_integer()))       { spec.type = CSVFieldType::integer;       return true; }
+  if (B::is_identical(term, B::am_boolean()))       { spec.type = CSVFieldType::boolean;       return true; }
+  if (B::is_identical(term, B::am_binary()))        { spec.type = CSVFieldType::binary;        return true; }
+  if (B::is_identical(term, B::am_charlist()))      { spec.type = CSVFieldType::charlist;      return true; }
+  if (B::is_identical(term, B::am_existing_atom())) { spec.type = CSVFieldType::existing_atom; return true; }
 
-  int arity; const ERL_NIF_TERM* tp;
-  if (!enif_get_tuple(env, term, &arity, &tp) || arity != 2) return false;
+  int arity; const typename B::Term* tp;
+  if (!B::get_tuple(env, term, &arity, &tp) || arity != 2) return false;
 
-  if (enif_is_identical(tp[0], AM_FLOAT)) {
+  if (B::is_identical(tp[0], B::am_float())) {
     int precision;
-    if (!enif_get_int(env, tp[1], &precision) || precision < 0) return false;
+    if (!B::get_int(env, tp[1], &precision) || precision < 0) return false;
     spec.type      = CSVFieldType::floatp;
     spec.precision = precision;
     spec.scale     = glz::power(10LL, static_cast<size_t>(precision));
     return true;
   }
 
-  if (enif_is_identical(tp[0], AM_DATETIME)) {
-    ErlNifBinary bin;
-    if (!enif_inspect_binary(env, tp[1], &bin)) return false;
+  if (B::is_identical(tp[0], B::am_datetime())) {
+    typename B::Bytes bin;
+    if (!B::inspect_binary(env, tp[1], &bin)) return false;
     spec.type   = CSVFieldType::datetime;
     spec.format.assign(reinterpret_cast<const char*>(bin.data), bin.size);
     return true;
   }
 
-  if (enif_is_identical(tp[0], AM_ATOM)) {
-    if (!enif_is_list(env, tp[1])) return false;
+  if (B::is_identical(tp[0], B::am_atom())) {
+    if (!B::is_list(env, tp[1])) return false;
     std::vector<std::string> atoms;
-    ERL_NIF_TERM ahead, atail = tp[1];
+    typename B::Term ahead, atail = tp[1];
     char buf[256];
-    while (enif_get_list_cell(env, atail, &ahead, &atail)) {
+    while (B::get_list_cell(env, atail, &ahead, &atail)) {
       std::string_view sv;
-      if (!atom_to_sv(env, ahead, buf, sizeof(buf), sv)) return false;
+      if (!atom_to_sv<B>(env, ahead, buf, sizeof(buf), sv)) return false;
       atoms.emplace_back(sv);
     }
     spec.type  = CSVFieldType::atom_list;
@@ -151,107 +158,109 @@ inline bool parse_csv_field_type(ErlNifEnv* env, ERL_NIF_TERM term, CSVFieldSpec
 //             | #{type => field_type(), default => Term, on_failure => binary | raise | default | null}
 //   field_type() :: integer | {float, Precision} | boolean | {datetime, InputFormat}
 //   | binary | charlist | existing_atom | {atom, ExistingAtoms :: list(atom())}
-inline bool parse_csv_field_spec(ErlNifEnv* env, ERL_NIF_TERM term, CSVFieldSpec& spec)
+template <class B>
+inline bool parse_csv_field_spec(typename B::Env* env, typename B::Term term, CSVFieldSpecT<B>& spec)
 {
-  if (!enif_is_map(env, term))
+  if (!B::is_map(env, term))
     return parse_csv_field_type(env, term, spec);
 
-  ERL_NIF_TERM type_term;
-  if (!enif_get_map_value(env, term, AM_TYPE, &type_term)) return false;
+  typename B::Term type_term;
+  if (!B::get_map_value(env, term, B::am_type(), &type_term)) return false;
   if (!parse_csv_field_type(env, type_term, spec)) return false;
 
-  ERL_NIF_TERM default_term;
-  if (enif_get_map_value(env, term, AM_DEFAULT, &default_term)) {
+  typename B::Term default_term;
+  if (B::get_map_value(env, term, B::am_default(), &default_term)) {
     spec.default_term = default_term;
     spec.has_default  = true;
   }
 
-  ERL_NIF_TERM on_failure_term;
-  if (enif_get_map_value(env, term, AM_ON_FAILURE, &on_failure_term)) {
-    if      (enif_is_identical(on_failure_term, AM_BINARY))  spec.on_failure = CSVOnFailure::binary;
-    else if (enif_is_identical(on_failure_term, AM_RAISE))   spec.on_failure = CSVOnFailure::raise;
-    else if (enif_is_identical(on_failure_term, AM_DEFAULT)) spec.on_failure = CSVOnFailure::default_value;
-    else if (enif_is_identical(on_failure_term, AM_NULL))    spec.on_failure = CSVOnFailure::null;
+  typename B::Term on_failure_term;
+  if (B::get_map_value(env, term, B::am_on_failure(), &on_failure_term)) {
+    if      (B::is_identical(on_failure_term, B::am_binary()))  spec.on_failure = CSVOnFailure::binary;
+    else if (B::is_identical(on_failure_term, B::am_raise()))   spec.on_failure = CSVOnFailure::raise;
+    else if (B::is_identical(on_failure_term, B::am_default())) spec.on_failure = CSVOnFailure::default_value;
+    else if (B::is_identical(on_failure_term, B::am_null()))    spec.on_failure = CSVOnFailure::null;
     else return false;
   }
 
   return true;
 }
 
-inline bool parse_csv_decode_opts(ErlNifEnv* env, ERL_NIF_TERM list, CSVDecodeOpts& opts)
+template <class B>
+inline bool parse_csv_decode_opts(typename B::Env* env, typename B::Term list, CSVDecodeOptsT<B>& opts)
 {
-  ERL_NIF_TERM head, tail = list;
-  while (enif_get_list_cell(env, tail, &head, &tail)) {
-    if (enif_is_identical(head, AM_HEADERS))      { opts.headers      = true; continue; }
-    if (enif_is_identical(head, AM_COPY_STRINGS)) { opts.copy_strings = true; continue; }
+  typename B::Term head, tail = list;
+  while (B::get_list_cell(env, tail, &head, &tail)) {
+    if (B::is_identical(head, B::am_headers()))      { opts.headers      = true; continue; }
+    if (B::is_identical(head, B::am_copy_strings())) { opts.copy_strings = true; continue; }
 
-    int arity; const ERL_NIF_TERM* tp;
-    if (!enif_get_tuple(env, head, &arity, &tp) || arity != 2) continue;
+    int arity; const typename B::Term* tp;
+    if (!B::get_tuple(env, head, &arity, &tp) || arity != 2) continue;
 
-    if (enif_is_identical(tp[0], AM_DELIMITER)) {
+    if (B::is_identical(tp[0], B::am_delimiter())) {
       int cp;
-      if (!enif_get_int(env, tp[1], &cp) || cp <= 0 || cp > 0x7F) return false;
+      if (!B::get_int(env, tp[1], &cp) || cp <= 0 || cp > 0x7F) return false;
       opts.delimiter = static_cast<char>(cp);
-    } else if (enif_is_identical(tp[0], AM_NULL) || enif_is_identical(tp[0], AM_NULL_TERM)) {   // {null, Atom}; null_term is deprecated
-      if (!enif_is_atom(env, tp[1])) return false;
+    } else if (B::is_identical(tp[0], B::am_null()) || B::is_identical(tp[0], B::am_null_term())) {   // {null, Atom}; null_term is deprecated
+      if (!B::is_atom(env, tp[1])) return false;
       opts.null_term = tp[1];
-    } else if (enif_is_identical(tp[0], AM_RETURN)) {
-      if      (enif_is_identical(tp[1], AM_MAP))   opts.return_kind = CSVReturnKind::map;
-      else if (enif_is_identical(tp[1], AM_TUPLE)) opts.return_kind = CSVReturnKind::tuple;
-      else if (enif_is_identical(tp[1], AM_LIST))  opts.return_kind = CSVReturnKind::list;
-    } else if (enif_is_identical(tp[0], AM_HEADERS)) {
+    } else if (B::is_identical(tp[0], B::am_return())) {
+      if      (B::is_identical(tp[1], B::am_map()))   opts.return_kind = CSVReturnKind::map;
+      else if (B::is_identical(tp[1], B::am_tuple())) opts.return_kind = CSVReturnKind::tuple;
+      else if (B::is_identical(tp[1], B::am_list()))  opts.return_kind = CSVReturnKind::list;
+    } else if (B::is_identical(tp[0], B::am_headers())) {
       // {headers, [List]}  — explicit column names, no header row in data
       // {headers, binary | string} — 1st row → binary keys
       // {headers, atom}            — 1st row → atom keys
       // {headers, existing_atom}   — 1st row → existing-atom keys
       // {headers, charlist}        — 1st row → charlist keys
-      if (enif_is_list(env, tp[1])) {
+      if (B::is_list(env, tp[1])) {
         opts.headers          = true;
         opts.explicit_headers = true;
-        ERL_NIF_TERM hhead, htail = tp[1];
-        while (enif_get_list_cell(env, htail, &hhead, &htail))
+        typename B::Term hhead, htail = tp[1];
+        while (B::get_list_cell(env, htail, &hhead, &htail))
           opts.header_list.push_back(hhead);
-      } else if (enif_is_identical(tp[1], AM_BINARY) || enif_is_identical(tp[1], AM_STRING)) {
+      } else if (B::is_identical(tp[1], B::am_binary()) || B::is_identical(tp[1], B::am_string())) {
         opts.headers           = true;
         opts.hdr_atom          = false;
         opts.hdr_existing_atom = false;
         opts.hdr_charlist      = false;
-      } else if (enif_is_identical(tp[1], AM_ATOM)) {
+      } else if (B::is_identical(tp[1], B::am_atom())) {
         opts.headers           = true;
         opts.hdr_atom          = true;
-      } else if (enif_is_identical(tp[1], AM_EXISTING_ATOM)) {
+      } else if (B::is_identical(tp[1], B::am_existing_atom())) {
         opts.headers           = true;
         opts.hdr_existing_atom = true;
-      } else if (enif_is_identical(tp[1], AM_CHARLIST)) {
+      } else if (B::is_identical(tp[1], B::am_charlist())) {
         opts.headers           = true;
         opts.hdr_charlist      = true;
       }
-    } else if (enif_is_identical(tp[0], AM_SKIP)) {
+    } else if (B::is_identical(tp[0], B::am_skip())) {
       // {skip, N} or {skip, {From, To}} (1-based, inclusive)
-      ErlNifUInt64 n;
-      if (enif_get_uint64(env, tp[1], &n)) {
+      uint64_t n;
+      if (B::get_uint64(env, tp[1], &n)) {
         opts.skip_rows = static_cast<size_t>(n);
       } else {
-        int arity2; const ERL_NIF_TERM* tp2;
-        if (enif_get_tuple(env, tp[1], &arity2, &tp2) && arity2 == 2) {
-          ErlNifUInt64 from, to;
-          if (enif_get_uint64(env, tp2[0], &from) && enif_get_uint64(env, tp2[1], &to)
+        int arity2; const typename B::Term* tp2;
+        if (B::get_tuple(env, tp[1], &arity2, &tp2) && arity2 == 2) {
+          uint64_t from, to;
+          if (B::get_uint64(env, tp2[0], &from) && B::get_uint64(env, tp2[1], &to)
               && from >= 1 && to >= from) {
             opts.skip_rows = static_cast<size_t>(from - 1);
             opts.limit     = static_cast<size_t>(to - from + 1);
           }
         }
       }
-    } else if (enif_is_identical(tp[0], AM_LIMIT)) {
-      ErlNifUInt64 n;
-      if (enif_get_uint64(env, tp[1], &n))
+    } else if (B::is_identical(tp[0], B::am_limit())) {
+      uint64_t n;
+      if (B::get_uint64(env, tp[1], &n))
         opts.limit = static_cast<size_t>(n);
-    } else if (enif_is_identical(tp[0], AM_FIELDS)) {
-      if (!enif_is_list(env, tp[1])) return false;
-      ERL_NIF_TERM fhead, ftail = tp[1];
-      std::vector<CSVFieldSpec> fields;
-      while (enif_get_list_cell(env, ftail, &fhead, &ftail)) {
-        CSVFieldSpec spec;
+    } else if (B::is_identical(tp[0], B::am_fields())) {
+      if (!B::is_list(env, tp[1])) return false;
+      typename B::Term fhead, ftail = tp[1];
+      std::vector<CSVFieldSpecT<B>> fields;
+      while (B::get_list_cell(env, ftail, &fhead, &ftail)) {
+        CSVFieldSpecT<B> spec;
         if (!parse_csv_field_spec(env, fhead, spec)) return false;
         fields.push_back(spec);
       }
@@ -265,38 +274,43 @@ inline bool parse_csv_decode_opts(ErlNifEnv* env, ERL_NIF_TERM list, CSVDecodeOp
   return true;
 }
 
-struct CSVEncodeOpts {
+template <class B>
+struct CSVEncodeOptsT {
+  using Term  = typename B::Term;
+
   char delimiter        = ',';
   bool headers          = false;
   bool explicit_headers = false;          // {headers, [List]}: explicit column order
-  std::vector<ERL_NIF_TERM> header_list;  // populated when explicit_headers is true
+  std::vector<typename B::Term> header_list;  // populated when explicit_headers is true
   std::string_view line_ending = "\r\n";
 };
 
-inline bool parse_csv_encode_opts(ErlNifEnv* env, ERL_NIF_TERM list, CSVEncodeOpts& opts)
+
+template <class B>
+inline bool parse_csv_encode_opts(typename B::Env* env, typename B::Term list, CSVEncodeOptsT<B>& opts)
 {
-  ERL_NIF_TERM head, tail = list;
-  while (enif_get_list_cell(env, tail, &head, &tail)) {
-    if (enif_is_identical(head, AM_HEADERS)) { opts.headers = true; continue; }
+  typename B::Term head, tail = list;
+  while (B::get_list_cell(env, tail, &head, &tail)) {
+    if (B::is_identical(head, B::am_headers())) { opts.headers = true; continue; }
 
-    int arity; const ERL_NIF_TERM* tp;
-    if (!enif_get_tuple(env, head, &arity, &tp) || arity != 2) continue;
+    int arity; const typename B::Term* tp;
+    if (!B::get_tuple(env, head, &arity, &tp) || arity != 2) continue;
 
-    if (enif_is_identical(tp[0], AM_DELIMITER)) {
+    if (B::is_identical(tp[0], B::am_delimiter())) {
       int cp;
-      if (!enif_get_int(env, tp[1], &cp) || cp <= 0 || cp > 0x7F) return false;
+      if (!B::get_int(env, tp[1], &cp) || cp <= 0 || cp > 0x7F) return false;
       opts.delimiter = static_cast<char>(cp);
-    } else if (enif_is_identical(tp[0], AM_LINE_ENDING)) {
-      if      (enif_is_identical(tp[1], AM_LF))   opts.line_ending = "\n";
-      else if (enif_is_identical(tp[1], AM_CRLF)) opts.line_ending = "\r\n";
+    } else if (B::is_identical(tp[0], B::am_line_ending())) {
+      if      (B::is_identical(tp[1], B::am_lf()))   opts.line_ending = "\n";
+      else if (B::is_identical(tp[1], B::am_crlf())) opts.line_ending = "\r\n";
       else return false;
-    } else if (enif_is_identical(tp[0], AM_HEADERS)) {
+    } else if (B::is_identical(tp[0], B::am_headers())) {
       // {headers, [Names]} — explicit column order/names for map-row encoding
-      if (!enif_is_list(env, tp[1])) return false;
+      if (!B::is_list(env, tp[1])) return false;
       opts.headers          = true;
       opts.explicit_headers = true;
-      ERL_NIF_TERM hhead, htail = tp[1];
-      while (enif_get_list_cell(env, htail, &hhead, &htail))
+      typename B::Term hhead, htail = tp[1];
+      while (B::get_list_cell(env, htail, &hhead, &htail))
         opts.header_list.push_back(hhead);
     }
   }
@@ -431,12 +445,17 @@ inline const char* find_csv_special(const char* p, const char* end, char delim) 
 }
 
 //-----------------------------------------------------------------------------
-// CSVDecoder
+// CSVDecoderT
 //-----------------------------------------------------------------------------
 
-struct CSVDecoder {
-  CSVDecoder(ErlNifEnv* e, const CSVDecodeOpts& o, const char* data, size_t size,
-             ERL_NIF_TERM input_bin)
+template <class B>
+struct CSVDecoderT {
+  using Term  = typename B::Term;
+  using Env   = typename B::Env;
+  using Bytes = typename B::Bytes;
+
+  CSVDecoderT(typename B::Env* e, const CSVDecodeOptsT<B>& o, const char* data, size_t size,
+             typename B::Term input_bin)
     : m_env(e), m_opts(o), m_beg(data), m_p(data), m_end(data + size), m_input_bin(input_bin) {}
 
   // Decodes the entire input.
@@ -450,11 +469,11 @@ struct CSVDecoder {
   // or as maps keyed by the header names when {return, map} is also set.
   // duplicate_header is returned if a header row contains duplicate column
   // names and map output is requested.
-  std::tuple<bool, ERL_NIF_TERM> decode()
+  std::tuple<bool, typename B::Term> decode()
   {
-    SmallTermVec<64> fields;
-    SmallTermVec<64> header;
-    std::vector<ERL_NIF_TERM> rows;
+    SmallTermVec<64, B> fields;
+    SmallTermVec<64, B> header;
+    std::vector<typename B::Term> rows;
     // Conservative row-count estimate (4 B/row minimum, e.g. "a,b\n") avoids
     // the ~15 doubling reallocations a 25K-row file would otherwise pay as
     // `rows` grows one push_back at a time; an overestimate only wastes
@@ -485,8 +504,8 @@ struct CSVDecoder {
     if (m_opts.return_kind == CSVReturnKind::map && !header.empty()) {
       for (size_t i = 0; i < header.size(); ++i)
         for (size_t j = i + 1; j < header.size(); ++j)
-          if (enif_is_identical(header[i], header[j]))
-            return std::make_tuple(false, AM_DUPLICATE_HEADER);
+          if (B::is_identical(header[i], header[j]))
+            return std::make_tuple(false, B::am_duplicate_header());
     }
 
     // Skip the requested number of leading data rows.
@@ -509,14 +528,14 @@ struct CSVDecoder {
             if (size_t col = convert_fields(fields))
               return std::make_tuple(
                       false,
-                      enif_make_tuple3(m_env, AM_INVALID_FIELD_VALUE,
-                                       enif_make_uint64(m_env, row_num),
-                                       enif_make_uint64(m_env, col)));
+                      B::make_tuple3(m_env, B::am_invalid_field_value(),
+                                       B::make_uint64(m_env, row_num),
+                                       B::make_uint64(m_env, col)));
           }
-          ERL_NIF_TERM map = fields.to_erl_map(m_env, header);
+          typename B::Term map = fields.to_erl_map(m_env, header);
           if (!map) [[unlikely]]
-            return std::make_tuple(false, AM_DUPLICATE_HEADER);
-          rows.push_back(map);
+            return std::make_tuple(false, B::am_duplicate_header());
+          rows.push_back(std::move(map));
           rec = read_record(fields, err);
         }
         break;
@@ -528,9 +547,9 @@ struct CSVDecoder {
             if (size_t col = convert_fields(fields))
               return std::make_tuple(
                       false,
-                      enif_make_tuple3(m_env, AM_INVALID_FIELD_VALUE,
-                                       enif_make_uint64(m_env, row_num),
-                                       enif_make_uint64(m_env, col)));
+                      B::make_tuple3(m_env, B::am_invalid_field_value(),
+                                       B::make_uint64(m_env, row_num),
+                                       B::make_uint64(m_env, col)));
           }
           rows.push_back(fields.to_erl_tuple(m_env));
           rec = read_record(fields, err);
@@ -544,9 +563,9 @@ struct CSVDecoder {
             if (size_t col = convert_fields(fields))
               return std::make_tuple(
                       false,
-                      enif_make_tuple3(m_env, AM_INVALID_FIELD_VALUE,
-                                       enif_make_uint64(m_env, row_num),
-                                       enif_make_uint64(m_env, col)));
+                      B::make_tuple3(m_env, B::am_invalid_field_value(),
+                                       B::make_uint64(m_env, row_num),
+                                       B::make_uint64(m_env, col)));
           }
           rows.push_back(fields.to_erl_list(m_env));
           rec = read_record(fields, err);
@@ -556,29 +575,29 @@ struct CSVDecoder {
 
   DONE:
     if (err) [[unlikely]]
-      return std::make_tuple(false, AM_UNTERMINATED_QUOTED_FIELD);
+      return std::make_tuple(false, B::am_unterminated_quoted_field());
 
-    ERL_NIF_TERM headers_term = m_opts.headers
-      ? enif_make_list_from_array(m_env, header.data(), unsigned(header.size()))
-      : AM_NIL;
-    ERL_NIF_TERM data_term =
-      enif_make_list_from_array(m_env, rows.data(), unsigned(rows.size()));
+    typename B::Term headers_term = m_opts.headers
+      ? B::make_list_from_array(m_env, header.data(), unsigned(header.size()))
+      : B::am_nil();
+    typename B::Term data_term =
+      B::make_list_from_array(m_env, rows.data(), unsigned(rows.size()));
 
-    ERL_NIF_TERM keys[2] = { AM_HEADERS, AM_DATA };
-    ERL_NIF_TERM vals[2] = { headers_term, data_term };
-    ERL_NIF_TERM result;
-    enif_make_map_from_arrays(m_env, keys, vals, 2, &result);
+    typename B::Term keys[2] = { B::am_headers(), B::am_data() };
+    typename B::Term vals[2] = { headers_term, data_term };
+    typename B::Term result;
+    B::make_map_from_arrays(m_env, keys, vals, 2, &result);
 
     return std::make_tuple(true, result);
   }
 
 private:
-  ErlNifEnv*           m_env;
-  const CSVDecodeOpts& m_opts;
+  typename B::Env*           m_env;
+  const CSVDecodeOptsT<B>& m_opts;
   const char*          m_beg;
   const char*          m_p;
   const char*          m_end;
-  ERL_NIF_TERM         m_input_bin; // original binary term — used for zero-copy sub_binary
+  typename B::Term         m_input_bin; // original binary term — used for zero-copy sub_binary
 
   static bool is_eol(char c) { return c == '\n' || c == '\r'; }
 
@@ -593,9 +612,9 @@ private:
   // long as any sub-binary referencing it does.
   // With copy_strings == true: always allocates a fresh binary, allowing the
   // GC to reclaim the input buffer independently of the decoded results.
-  inline ERL_NIF_TERM make_raw_field_term(std::string_view sv)
+  inline typename B::Term make_raw_field_term(std::string_view sv)
   {
-    return make_span_term(m_env, m_input_bin, m_beg, m_end, sv, m_opts.copy_strings);
+    return make_span_term<B>(m_env, m_input_bin, m_beg, m_end, sv, m_opts.copy_strings);
   }
 
   // Unescapes doubled quotes by copying the runs *between* them in bulk,
@@ -605,7 +624,7 @@ private:
   // the unescaped length up front) instead of building an intermediate
   // std::string and copying it again via make_binary: one allocation and
   // one pass over the bytes instead of two of each.
-  ERL_NIF_TERM make_field_term(std::string_view sv, bool has_quote_escape)
+  typename B::Term make_field_term(std::string_view sv, bool has_quote_escape)
   {
     if (!has_quote_escape) return make_raw_field_term(sv);
 
@@ -613,7 +632,8 @@ private:
     for (size_t i = 0; i + 1 < sv.size(); ++i)
       if (sv[i] == '"' && sv[i+1] == '"') { ++escapes; ++i; }
 
-    auto [term, dst] = make_binary(m_env, sv.size() - escapes);
+    typename B::Term term;
+    unsigned char* dst = B::make_new_binary(m_env, sv.size() - escapes, &term);
     size_t start = 0, out = 0;
     for (size_t i = 0; i < sv.size(); ++i) {
       if (sv[i] == '"' && i + 1 < sv.size() && sv[i+1] == '"') {
@@ -631,7 +651,7 @@ private:
   // Reads one field starting at m_p. Advances m_p past the field (not past
   // the following delimiter/EOL). Sets `eol`/`eof` flags for the caller and
   // `more_fields` to false if the field was the last one on the line.
-  ERL_NIF_TERM read_field(bool& ok)
+  typename B::Term read_field(bool& ok)
   {
     ok = true;
     if (m_p < m_end && *m_p == '"') {
@@ -641,7 +661,7 @@ private:
       for (;;) {
         // SIMD: jump directly to the next '"' (or end) in one scan.
         m_p = find_byte(m_p, m_end, '"');
-        if (m_p >= m_end) { ok = false; return 0; } // unterminated quoted field
+        if (m_p >= m_end) { ok = false; return B::none(); } // unterminated quoted field
         if (m_p + 1 < m_end && m_p[1] == '"') { has_escape = true; m_p += 2; continue; }
         break; // closing quote
       }
@@ -659,7 +679,7 @@ private:
   // Reads one record (row) into `fields`. Returns false at end of input with
   // no fields read (clean EOF). On a malformed quoted field, sets `err`.
   template<size_t N>
-  bool read_record(SmallTermVec<N>& fields, bool& err)
+  bool read_record(SmallTermVec<N, B>& fields, bool& err)
   {
     err = false;
     fields.set_size(0);
@@ -673,7 +693,7 @@ private:
       bool ok;
       auto field = read_field(ok);
       if (!ok) [[unlikely]] { err = true; return false; }
-      fields.push_back(field);
+      fields.push_back(std::move(field));
 
       if (m_p < m_end && *m_p == m_opts.delimiter) { ++m_p; continue; }
       if (m_p < m_end && is_eol(*m_p)) { skip_eol(); }
@@ -684,85 +704,85 @@ private:
 
   // Attempts the type-specific conversion of `sv` per `spec`. Returns 0 on a
   // value that doesn't match the requested type.
-  ERL_NIF_TERM try_convert(std::string_view sv, const CSVFieldSpec& spec)
+  typename B::Term try_convert(std::string_view sv, const CSVFieldSpecT<B>& spec)
   {
     switch (spec.type) {
       case CSVFieldType::integer: {
-        if (sv.empty()) return 0;
-        ERL_NIF_TERM r = glz::BigInt::decode(m_env, sv.data(), sv.data() + sv.size());
+        if (sv.empty()) return B::none();
+        typename B::Term r = BigIntT<B>::decode(m_env, sv.data(), sv.data() + sv.size());
         return r;
       }
       case CSVFieldType::floatp: {
         if (sv.empty())
-          return 0;
+          return B::none();
         double d;
         auto [ep, ec] = glz::fp::from_chars(sv.data(), sv.data() + sv.size(), d);
         if (ec != std::errc{} || ep != sv.data() + sv.size()) [[unlikely]]
-          return 0;
+          return B::none();
         d = std::round(d * spec.scale) / spec.scale;
-        return enif_make_double(m_env, d);
+        return B::make_double(m_env, d);
       }
       case CSVFieldType::boolean: {
-        if (sv == "true"  || sv == "TRUE"  || sv == "True")  return AM_TRUE;
-        if (sv == "false" || sv == "FALSE" || sv == "False") return AM_FALSE;
-        return 0;
+        if (sv == "true"  || sv == "TRUE"  || sv == "True")  return B::am_true();
+        if (sv == "false" || sv == "FALSE" || sv == "False") return B::am_false();
+        return B::none();
       }
       case CSVFieldType::datetime: {
         auto secs = datetime::parse(sv, spec.format);
-        if (!secs) [[unlikely]] return 0;
-        return enif_make_int64(m_env, *secs);
+        if (!secs) [[unlikely]] return B::none();
+        return B::make_int64(m_env, *secs);
       }
       case CSVFieldType::charlist: {
-        std::vector<ERL_NIF_TERM> cps;
+        std::vector<typename B::Term> cps;
         cps.reserve(sv.size());
         const char* p = sv.data();
         const char* e = p + sv.size();
-        while (p < e) cps.push_back(enif_make_uint(m_env, decode_utf8(p, e)));
-        return enif_make_list_from_array(m_env, cps.data(), unsigned(cps.size()));
+        while (p < e) cps.push_back(B::make_uint(m_env, decode_utf8(p, e)));
+        return B::make_list_from_array(m_env, cps.data(), unsigned(cps.size()));
       }
       case CSVFieldType::existing_atom: {
-        ERL_NIF_TERM t;
-        return enif_make_existing_atom_len(m_env, sv.data(), sv.size(), &t, ERL_NIF_LATIN1)
-             ? t : 0;
+        typename B::Term t;
+        return B::make_existing_atom_len(m_env, sv.data(), sv.size(), &t)
+             ? t : B::none();
       }
       case CSVFieldType::atom_list: {
         for (auto& name : spec.atoms) {
           if (sv == name) {
-            ERL_NIF_TERM t;
-            return enif_make_existing_atom_len(m_env, sv.data(), sv.size(), &t, ERL_NIF_LATIN1)
-                 ? t : 0;
+            typename B::Term t;
+            return B::make_existing_atom_len(m_env, sv.data(), sv.size(), &t)
+                 ? t : B::none();
           }
         }
-        return 0;
+        return B::none();
       }
       default:
-        return 0;
+        return B::none();
     }
   }
 
   // Converts one field term (a binary) per `spec`. Returns 0 to signal
   // {invalid_field_value, Row, Col} (only when `spec.on_failure == raise`);
   // otherwise always returns a valid term, falling back per `on_failure`.
-  ERL_NIF_TERM convert_field(ERL_NIF_TERM term, const CSVFieldSpec& spec)
+  typename B::Term convert_field(typename B::Term term, const CSVFieldSpecT<B>& spec)
   {
     if (spec.type == CSVFieldType::none || spec.type == CSVFieldType::binary)
       return term;
 
-    ErlNifBinary bin;
-    if (!enif_inspect_binary(m_env, term, &bin))
-      return 0;
+    typename B::Bytes bin;
+    if (!B::inspect_binary(m_env, term, &bin))
+      return B::none();
 
     auto sv = std::string_view(reinterpret_cast<const char*>(bin.data), bin.size);
 
     if (sv.empty() && spec.has_default)
       return spec.default_term;
 
-    ERL_NIF_TERM r = try_convert(sv, spec);
+    typename B::Term r = try_convert(sv, spec);
     if (r) [[likely]] return r;
 
     switch (spec.on_failure) {
       case CSVOnFailure::binary:        return term;
-      case CSVOnFailure::raise:         return 0;
+      case CSVOnFailure::raise:         return B::none();
       case CSVOnFailure::default_value: return spec.has_default ? spec.default_term : term;
       case CSVOnFailure::null:          return m_opts.null_term;
     }
@@ -774,7 +794,7 @@ private:
   // are left as binaries). Returns the 1-based column index of the first
   // field that fails to convert, or 0 on success.
   template<size_t N>
-  size_t convert_fields(SmallTermVec<N>& fields)
+  size_t convert_fields(SmallTermVec<N, B>& fields)
   {
     size_t n = std::min(fields.size(), m_opts.fields.size());
     for (size_t i = 0; i < n; ++i) {
@@ -786,45 +806,51 @@ private:
     return 0;
   }
 
-  ERL_NIF_TERM make_header_key(ERL_NIF_TERM bin_term)
+  typename B::Term make_header_key(typename B::Term bin_term)
   {
     if (!m_opts.hdr_atom && !m_opts.hdr_existing_atom && !m_opts.hdr_charlist)
       return bin_term;
 
-    ErlNifBinary bin;
-    if (!enif_inspect_binary(m_env, bin_term, &bin)) return bin_term;
+    typename B::Bytes bin;
+    if (!B::inspect_binary(m_env, bin_term, &bin)) return bin_term;
     auto sv = std::string_view(reinterpret_cast<const char*>(bin.data), bin.size);
 
     if (m_opts.hdr_atom)
-      return enif_make_atom_len(m_env, sv.data(), sv.size());
+      return B::make_atom_len(m_env, sv.data(), sv.size());
 
     if (m_opts.hdr_existing_atom) {
-      ERL_NIF_TERM t;
-      return enif_make_existing_atom_len(m_env, sv.data(), sv.size(), &t, ERL_NIF_LATIN1)
+      typename B::Term t;
+      return B::make_existing_atom_len(m_env, sv.data(), sv.size(), &t)
            ? t : bin_term;
     }
 
     // charlist: decode UTF-8 bytes to a list of Unicode codepoints
-    std::vector<ERL_NIF_TERM> cps;
+    std::vector<typename B::Term> cps;
     const char* p   = sv.data();
     const char* end = p + sv.size();
     while (p < end)
-      cps.push_back(enif_make_uint(m_env, decode_utf8(p, end)));
-    return enif_make_list_from_array(m_env, cps.data(), unsigned(cps.size()));
+      cps.push_back(B::make_uint(m_env, decode_utf8(p, end)));
+    return B::make_list_from_array(m_env, cps.data(), unsigned(cps.size()));
   }
 };
+
 
 //-----------------------------------------------------------------------------
 // Encoder
 //-----------------------------------------------------------------------------
 
-struct CSVEncoder {
-  CSVEncoder(ErlNifEnv* e, const CSVEncodeOpts& o, OutBuf& out)
-    : m_env(e), m_opts(o), m_out(out), m_err(""), m_err_term(AM_NIL) {}
+template <class B>
+struct CSVEncoderT {
+  using Term  = typename B::Term;
+  using Env   = typename B::Env;
+  using Bytes = typename B::Bytes;
 
-  ErlNifEnv*   env()       const { return m_env;      }
+  CSVEncoderT(typename B::Env* e, const CSVEncodeOptsT<B>& o, OutBuf& out)
+    : m_env(e), m_opts(o), m_out(out), m_err(""), m_err_term(B::am_nil()) {}
+
+  typename B::Env*   env()       const { return m_env;      }
   const char*  err()       const { return m_err;      }
-  ERL_NIF_TERM err_term()  const { return m_err_term; }
+  typename B::Term err_term()  const { return m_err_term; }
 
   // Output budget in bytes; see JSONEncoder::set_budget.
   void set_budget(size_t budget) { m_budget = budget; }
@@ -832,29 +858,29 @@ struct CSVEncoder {
 
   // `term` is a list of rows (each a list of fields), or — with `headers` —
   // a list of maps.
-  bool encode(ERL_NIF_TERM term)
+  bool encode(typename B::Term term)
   {
-    if (!enif_is_list(m_env, term)) { m_err = "expected a list of rows"; return false; }
+    if (!B::is_list(m_env, term)) { m_err = "expected a list of rows"; return false; }
 
-    if (enif_is_empty_list(m_env, term)) return true;
+    if (B::is_empty_list(m_env, term)) return true;
 
     if (m_opts.headers) {
-      std::vector<ERL_NIF_TERM> header;
+      std::vector<typename B::Term> header;
 
       if (m_opts.explicit_headers) {
         // Use the explicitly given column order/names.
         header = m_opts.header_list;
       } else {
         // Determine column order from the first row's map keys.
-        ERL_NIF_TERM head, tail = term;
-        enif_get_list_cell(m_env, tail, &head, &tail);
-        if (fast_term_type(m_env, head) != ERL_NIF_TERM_TYPE_MAP) [[unlikely]]
+        typename B::Term head, tail = term;
+        B::get_list_cell(m_env, tail, &head, &tail);
+        if (B::term_kind(m_env, head) != TermKind::Map) [[unlikely]]
           return error("headers option requires rows to be maps", head);
 
-        ERL_NIF_TERM key, val;
-        auto it = MapIterator::create(m_env, head);
+        typename B::Term key, val;
+        auto it = B::MapIter::create(m_env, head);
         if (!it) [[unlikely]]
-          return error("failed to create a map iterator", AM_NIL);
+          return error("failed to create a map iterator", B::am_nil());
         while (it->get_pair(&key, &val)) {
           header.push_back(key);
           it->next();
@@ -869,9 +895,9 @@ struct CSVEncoder {
       }
       m_out.push(m_opts.line_ending);
 
-      ERL_NIF_TERM row, rest = term;
-      while (enif_get_list_cell(m_env, rest, &row, &rest)) {
-        if (fast_term_type(m_env, row) != ERL_NIF_TERM_TYPE_MAP) [[unlikely]]
+      typename B::Term row, rest = term;
+      while (B::get_list_cell(m_env, rest, &row, &rest)) {
+        if (B::term_kind(m_env, row) != TermKind::Map) [[unlikely]]
           return error("headers option requires rows to be maps", row);
         if (!encode_map_row(row, header)) [[unlikely]]
           return false;
@@ -879,9 +905,9 @@ struct CSVEncoder {
       return true;
     }
 
-    ERL_NIF_TERM row, rest = term;
-    while (enif_get_list_cell(m_env, rest, &row, &rest)) {
-      if (!enif_is_list(m_env, row)) [[unlikely]]
+    typename B::Term row, rest = term;
+    while (B::get_list_cell(m_env, rest, &row, &rest)) {
+      if (!B::is_list(m_env, row)) [[unlikely]]
         return error("expected each row to be a list", row);
       if (!encode_row(row)) [[unlikely]]
         return false;
@@ -890,11 +916,11 @@ struct CSVEncoder {
   }
 
 private:
-  ErlNifEnv*           m_env;
-  const CSVEncodeOpts& m_opts;
+  typename B::Env*           m_env;
+  const CSVEncodeOptsT<B>& m_opts;
   OutBuf&              m_out;
   const char*          m_err;
-  ERL_NIF_TERM         m_err_term;
+  typename B::Term         m_err_term;
   size_t               m_budget = SIZE_MAX;
   bool                 m_over_budget = false;
 
@@ -928,24 +954,24 @@ private:
 
   // Encodes one field term (binary, atom, integer, or float). Returns false
   // for unsupported term types.
-  bool encode_field(ERL_NIF_TERM term)
+  bool encode_field(typename B::Term term)
   {
     if (over_budget(0)) [[unlikely]] return error("output budget exceeded", term);
-    switch (fast_term_type(m_env, term)) {
-      case ERL_NIF_TERM_TYPE_BITSTRING: {
-        ErlNifBinary bin;
-        if (!enif_inspect_binary(m_env, term, &bin)) [[unlikely]]
+    switch (B::term_kind(m_env, term)) {
+      case TermKind::Bitstring: {
+        typename B::Bytes bin;
+        if (!B::inspect_binary(m_env, term, &bin)) [[unlikely]]
           return false;
         if (over_budget(bin.size)) [[unlikely]] return error("output budget exceeded", term);
         push_field_raw({reinterpret_cast<const char*>(bin.data), bin.size});
         return true;
       }
-      case ERL_NIF_TERM_TYPE_INTEGER:
-        return glz::BigInt::encode(m_env, term, m_out);
+      case TermKind::Integer:
+        return BigIntT<B>::encode(m_env, term, m_out);
 
-      case ERL_NIF_TERM_TYPE_FLOAT: {
+      case TermKind::Float: {
         double d;
-        if (!enif_get_double(m_env, term, &d)) [[unlikely]]
+        if (!B::get_double(m_env, term, &d)) [[unlikely]]
           return false;
         if (!std::isfinite(d)) [[unlikely]] {
           if (std::isnan(d)) m_out.push("nan", 3);
@@ -958,10 +984,10 @@ private:
         m_out.push(buf, n);
         return true;
       }
-      case ERL_NIF_TERM_TYPE_ATOM: {
+      case TermKind::Atom: {
         char buf[256];
         std::string_view sv;
-        if (!atom_to_sv(m_env, term, buf, sizeof(buf), sv)) [[unlikely]]
+        if (!atom_to_sv<B>(m_env, term, buf, sizeof(buf), sv)) [[unlikely]]
           return false;
         push_field_raw(sv);
         return true;
@@ -971,28 +997,28 @@ private:
     }
   }
 
-  bool encode_row(ERL_NIF_TERM row)
+  bool encode_row(typename B::Term row)
   {
-    ERL_NIF_TERM head, tail = row;
+    typename B::Term head, tail = row;
     bool first = true;
-    while (enif_get_list_cell(m_env, tail, &head, &tail)) {
+    while (B::get_list_cell(m_env, tail, &head, &tail)) {
       if (!first) m_out.push(m_opts.delimiter);
       first = false;
       if (!encode_field(head)) [[unlikely]]
         return error("cannot encode CSV field", head);
     }
-    if (!enif_is_empty_list(m_env, tail)) [[unlikely]]
+    if (!B::is_empty_list(m_env, tail)) [[unlikely]]
       return error("cannot encode improper list as CSV row", tail);
     m_out.push(m_opts.line_ending);
     return true;
   }
 
-  bool encode_map_row(ERL_NIF_TERM map, const std::vector<ERL_NIF_TERM>& header)
+  bool encode_map_row(typename B::Term map, const std::vector<typename B::Term>& header)
   {
     for (size_t i = 0; i < header.size(); ++i) {
       if (i > 0) m_out.push(m_opts.delimiter);
-      ERL_NIF_TERM val;
-      if (!enif_get_map_value(m_env, map, header[i], &val)) continue; // missing key -> empty field
+      typename B::Term val;
+      if (!B::get_map_value(m_env, map, header[i], &val)) continue; // missing key -> empty field
       if (!encode_field(val)) [[unlikely]]
         return error("cannot encode CSV field", val);
     }
@@ -1001,11 +1027,12 @@ private:
   }
 
   template <int N>
-  bool error(const char (&err)[N], ERL_NIF_TERM term) {
+  bool error(const char (&err)[N], typename B::Term term) {
     m_err      = err;
     m_err_term = term;
     return false;
   }
 };
+
 
 } // namespace glz

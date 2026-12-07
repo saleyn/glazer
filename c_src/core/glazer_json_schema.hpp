@@ -24,12 +24,10 @@
 #include "glazer_bigint.hpp"
 #include <vector>
 
-#include <erl_nif.h>
 
 #include "glazer_regex.hpp"
 #include "glazer_json_schema_fast.hpp"
 
-#include "glazer_atoms.hpp"
 
 namespace glz {
 
@@ -157,7 +155,7 @@ enum class ErrorReason : uint8_t {
   __COUNT__
 };
 
-std::string_view error_to_string(ErrorReason err) {
+inline std::string_view error_to_string(ErrorReason err) {
   static const std::string_view s_descriptions[] = {
     "",
     "type mismatch",
@@ -227,15 +225,17 @@ inline double number_approx(const Number& n) {
   return std::get<double>(n);
 }
 
-inline ERL_NIF_TERM number_to_term(ErlNifEnv* env, const Number& n) {
-  if (const auto* i = std::get_if<int64_t>(&n)) return enif_make_int64(env, *i);
-  if (const auto* b = std::get_if<BigNum>(&n))  return b->to_term(env);
-  return enif_make_double(env, std::get<double>(n));
+template <class B>
+inline typename B::Term number_to_term(typename B::Env* env, const Number& n) {
+  if (const auto* i = std::get_if<int64_t>(&n)) return B::make_int64(env, *i);
+  if (const auto* b = std::get_if<BigNum>(&n))  return b->to_term<B>(env);
+  return B::make_double(env, std::get<double>(n));
 }
 
-struct CompiledSchema {
+template <class B>
+struct CompiledSchemaT {
   using PatternsVec = std::vector<std::unique_ptr<SchemaRegex>>;
-  using RefsVec     = std::vector<std::shared_ptr<CompiledSchema>>;
+  using RefsVec     = std::vector<std::shared_ptr<CompiledSchemaT<B>>>;
   using DefsSet     = std::unordered_set<std::string>;
 
   std::vector<uint8_t> bytecode;
@@ -259,21 +259,24 @@ struct CompiledSchema {
   std::string          definition_name;       // Empty if root schema
   // Accept-only fast path for the root schema; null when it is not built or
   // the schema uses a keyword it does not handle. See glazer_json_schema_fast.hpp.
-  std::unique_ptr<const FastSchema> fast;
+  std::unique_ptr<const FastSchemaT<B>> fast;
 };
 
 //-----------------------------------------------------------------------------
 // Validation error
 //-----------------------------------------------------------------------------
 
-struct ValidationError {
-  using TermVec = std::vector<ERL_NIF_TERM>;
+template <class B>
+struct ValidationErrorT {
+  using Term    = typename B::Term;
+  using TermVec = std::vector<Term>;
 
   TermVec      path;          // [key1, 0, key2, ...] pointing to error location
   ErrorReason  reason;
-  ERL_NIF_TERM reason_detail; // Extra detail (expected type, min value, etc.)
-  ERL_NIF_TERM actual_value;  // The value that failed validation
+  Term reason_detail; // Extra detail (expected type, min value, etc.)
+  Term actual_value;  // The value that failed validation
 };
+
 
 //-----------------------------------------------------------------------------
 // Validation context — shared state during recursive validation
@@ -288,18 +291,21 @@ struct Evaluated {
   bool all_props = false;                // an unevaluatedProperties: true marked every property
 };
 
-struct ValidationContext {
-  using ErrorsVec    = SmallVec<ValidationError, 16>;
+template <class B>
+struct ValidationContextT {
+  using Term    = typename B::Term;
+  using Env     = typename B::Env;
+  using ErrorsVec    = SmallVec<ValidationErrorT<B>, 16>;
   using TimePoint    = std::chrono::steady_clock::time_point;
   using Milliseconds = std::chrono::milliseconds;
 
-  ErlNifEnv*     m_env;
+  Env*     m_env;
   ValidationMode m_mode          = ValidationMode::FAIL_FAST;
   ErrorsVec      m_errors;      // No heap allocation for typical error lists
   size_t         m_max_errors    = 1;
   size_t         m_max_depth     = 128;
   size_t         m_current_depth = 0;
-  std::vector<ERL_NIF_TERM> m_path;  // Current location: keys/indices from the root
+  std::vector<Term> m_path;  // Current location: keys/indices from the root
   TimePoint      m_start_time;
   Milliseconds   m_timeout_ms{0};
   bool           m_timed_out = false;
@@ -326,7 +332,7 @@ struct ValidationContext {
 
   // Helper: push error to list
   // The error is stamped with the current traversal path.
-  void add_error(ValidationError&& err) {
+  void add_error(ValidationErrorT<B>&& err) {
     // After the deadline, a sub-walk may have been cut short and "no errors"
     // or "no match" no longer means what it says; record nothing more.
     if (m_timed_out)
@@ -351,10 +357,11 @@ struct ValidationContext {
   }
 
   // Helper: get last error path
-  std::vector<ERL_NIF_TERM> get_last_path() const {
+  std::vector<Term> get_last_path() const {
     return m_path;
   }
 };
+
 
 //-----------------------------------------------------------------------------
 // Type checking
@@ -373,57 +380,60 @@ enum class JSONType : uint8_t {
   OBJECT   = 1 << 6,
 };
 
-inline JSONType term_to_type_slow(ErlNifEnv* env, ERL_NIF_TERM term);
+template <class B>
+inline JSONType term_to_type_slow(typename B::Env* env, typename B::Term term);
 
 // Classifies a term as a JSON value. The common types come from the tag bits
 // (fast_term_type); anything else goes through the enif_is_* chain below.
-inline JSONType term_to_type(ErlNifEnv* env, ERL_NIF_TERM term) {
-  switch (fast_term_type(env, term)) {
-    case ERL_NIF_TERM_TYPE_INTEGER: return JSONType::INTEGER;
-    case ERL_NIF_TERM_TYPE_FLOAT:   return JSONType::FLOAT;
-    case ERL_NIF_TERM_TYPE_LIST:    return JSONType::ARRAY;
-    case ERL_NIF_TERM_TYPE_MAP:     return JSONType::OBJECT;
-    case ERL_NIF_TERM_TYPE_ATOM:
-      if (enif_is_identical(term, AM_TRUE) || enif_is_identical(term, AM_FALSE))
+template <class B>
+inline JSONType term_to_type(typename B::Env* env, typename B::Term term) {
+  switch (B::term_kind(env, term)) {
+    case TermKind::Integer: return JSONType::INTEGER;
+    case TermKind::Float:   return JSONType::FLOAT;
+    case TermKind::List:    return JSONType::ARRAY;
+    case TermKind::Map:     return JSONType::OBJECT;
+    case TermKind::Atom:
+      if (B::is_identical(term, B::am_true()) || B::is_identical(term, B::am_false()))
         return JSONType::BOOLEAN;
       return JSONType::NULL_VAL;
-    case ERL_NIF_TERM_TYPE_BITSTRING:
+    case TermKind::Bitstring:
       // Only whole bytes are a JSON string; other bitstrings fall through to INVALID.
-      if (enif_is_binary(env, term)) return JSONType::STRING;
+      if (B::is_binary(env, term)) return JSONType::STRING;
       break;
     default:
       break;
   }
-  return term_to_type_slow(env, term);
+  return term_to_type_slow<B>(env, term);
 }
 
-inline JSONType term_to_type_slow(ErlNifEnv* env, ERL_NIF_TERM term) {
+template <class B>
+inline JSONType term_to_type_slow(typename B::Env* env, typename B::Term term) {
   // Booleans are the atoms true/false; any other atom is treated as null
   // (the configured null atom, 'nil', or 'null').
-  if (enif_is_atom(env, term)) {
-    if (enif_is_identical(term, AM_TRUE) || enif_is_identical(term, AM_FALSE))
+  if (B::is_atom(env, term)) {
+    if (B::is_identical(term, B::am_true()) || B::is_identical(term, B::am_false()))
       return JSONType::BOOLEAN;
     return JSONType::NULL_VAL;
   }
-  if (enif_is_empty_list(env, term)) return JSONType::ARRAY;
-  if (enif_is_list(env, term))       return JSONType::ARRAY;
-  if (enif_is_map(env, term))        return JSONType::OBJECT;
-  if (enif_is_binary(env, term))     return JSONType::STRING;
+  if (B::is_empty_list(env, term)) return JSONType::ARRAY;
+  if (B::is_list(env, term))       return JSONType::ARRAY;
+  if (B::is_map(env, term))        return JSONType::OBJECT;
+  if (B::is_binary(env, term))     return JSONType::STRING;
 
   // Integer vs Float
-  ErlNifSInt64 long_val;
-  if (enif_get_int64(env, term, &long_val)) return JSONType::INTEGER;
+  int64_t long_val;
+  if (B::get_int64(env, term, &long_val)) return JSONType::INTEGER;
 
-  ErlNifUInt64 uval;
-  if (enif_get_uint64(env, term, &uval)) return JSONType::INTEGER;
+  uint64_t uval;
+  if (B::get_uint64(env, term, &uval)) return JSONType::INTEGER;
 
   // Integers of any size: a number that is not a float
   double any_double;
-  if (enif_is_number(env, term) && !enif_get_double(env, term, &any_double))
+  if (B::is_number(env, term) && !B::get_double(env, term, &any_double))
     return JSONType::INTEGER;
 
   double dbl_val;
-  if (enif_get_double(env, term, &dbl_val)) return JSONType::FLOAT;
+  if (B::get_double(env, term, &dbl_val)) return JSONType::FLOAT;
 
   return JSONType::INVALID;  // not representable as JSON (tuple, pid, ref, ...)
 }

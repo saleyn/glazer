@@ -17,33 +17,53 @@
 //-----------------------------------------------------------------------------
 #pragma once
 
+#include <cstring>
 #include <memory>
 #include <string>
+#include <vector>
 
-#include <erl_nif.h>
-
-#include "glazer_atoms.hpp"
 #include "glazer_json.hpp"
 
 #ifdef GLAZER_HAVE_JQ
+// The headers give the types and signatures. The functions are called through
+// the pointers that glazer_jq_loader.hpp fills in with dlsym, so this file does
+// not link against libjq.
 #include <jq.h>
 #include <jv.h>
 #include "glazer_jq_loader.hpp"
 
 namespace glz {
 
+// Signatures of the libjq functions, cast from the void* in JqLoader.
+using jq_init_fn                = jq_state* (*)(void);
+using jq_teardown_fn            = void (*)(jq_state**);
+using jq_set_error_cb_fn        = void (*)(jq_state*, jq_msg_cb, void*);
+using jq_compile_fn             = int (*)(jq_state*, const char*);
+using jq_start_fn               = void (*)(jq_state*, jv, int);
+using jq_next_fn                = jv (*)(jq_state*);
+using jv_parse_fn               = jv (*)(const char*);
+using jv_free_fn                = void (*)(jv);
+using jv_copy_fn                = jv (*)(jv);
+using jv_get_kind_fn            = jv_kind (*)(jv);
+using jv_invalid_fn             = jv (*)(void);
+using jv_invalid_has_msg_fn     = int (*)(jv);
+using jv_invalid_get_msg_fn     = jv (*)(jv);
+using jv_string_value_fn        = const char* (*)(jv);
+using jv_string_length_bytes_fn = int (*)(jv);
+using jv_dump_string_fn         = jv (*)(jv, int);
+
 struct JqSmartPtr {
   jq_state* ptr;
 
   JqSmartPtr() noexcept : ptr(nullptr) {
     if (g_jq_loader.available() && g_jq_loader.jq_init) {
-      ptr = g_jq_loader.jq_init();
+      ptr = ((jq_init_fn)g_jq_loader.jq_init)();
     }
   }
 
   ~JqSmartPtr() {
     if (ptr && g_jq_loader.jq_teardown) {
-      g_jq_loader.jq_teardown(&ptr);
+      ((jq_teardown_fn)g_jq_loader.jq_teardown)(&ptr);
     }
   }
 
@@ -86,24 +106,29 @@ public:
     m_v = ((jv_invalid_fn)g_jq_loader.jv_invalid)();
     return val;
   }
+  // jv_is_valid is static inline in jv.h, so it is not exported and cannot be
+  // loaded with dlsym. It is the same test as this one.
   bool valid()  const noexcept {
-    return ((jv_is_valid_fn)g_jq_loader.jv_is_valid)(m_v);
+    return ((jv_get_kind_fn)g_jq_loader.jv_get_kind)(m_v) != JV_KIND_INVALID;
   }
 
 private:
   jv m_v;
 };
 
-inline ERL_NIF_TERM jq_query(ErlNifEnv* env, const ErlNifBinary& input,
-                              const ErlNifBinary& filter, const JSONDecodeOpts& opts)
+template <class B>
+inline typename B::Term jq_query(typename B::Env* env,
+                                 const typename B::Bytes& input,
+                                 const typename B::Bytes& filter,
+                                 const JSONDecodeOptsT<B>& opts)
 {
   if (!g_jq_loader.available()) {
-    return enif_make_tuple2(env, AM_ERROR, AM_JQ_NOT_AVAILABLE);
+    return B::make_tuple2(env, B::am_error(), B::am_jq_not_available());
   }
 
   JqSmartPtr jq;
   if (!jq) [[unlikely]]
-    return enif_make_tuple2(env, AM_ERROR, AM_ENOMEM);
+    return B::make_tuple2(env, B::am_error(), B::am_enomem());
 
   std::string err_msg;
   ((jq_set_error_cb_fn)g_jq_loader.jq_set_error_cb)(jq.get(), [](void* data, jv msg) {
@@ -116,19 +141,21 @@ inline ERL_NIF_TERM jq_query(ErlNifEnv* env, const ErlNifBinary& input,
     ((jv_free_fn)g_jq_loader.jv_free)(msg);
   }, &err_msg);
 
-  std::string filter_str(reinterpret_cast<const char*>(filter.data), filter.size);
+  std::string filter_str(reinterpret_cast<const char*>(B::bytes_data(filter)),
+                         B::bytes_size(filter));
   if (!((jq_compile_fn)g_jq_loader.jq_compile)(jq.get(), filter_str.c_str()))
-    return enif_make_tuple2(env, AM_ERROR,
-      enif_make_tuple2(env, AM_JQ_COMPILE_ERROR, make_binary(env, err_msg)));
+    return B::make_tuple2(env, B::am_error(),
+      B::make_tuple2(env, B::am_jq_compile_error(), make_binary_term<B>(env, err_msg)));
 
-  std::string input_str(reinterpret_cast<const char*>(input.data), input.size);
+  std::string input_str(reinterpret_cast<const char*>(B::bytes_data(input)),
+                        B::bytes_size(input));
   JVGuard input_val(((jv_parse_fn)g_jq_loader.jv_parse)(input_str.c_str()));
   if (!input_val.valid())
-    return enif_make_tuple2(env, AM_ERROR, AM_INVALID_INPUT);
+    return B::make_tuple2(env, B::am_error(), B::am_invalid_input());
 
   ((jq_start_fn)g_jq_loader.jq_start)(jq.get(), input_val.release(), 0);
 
-  std::vector<ERL_NIF_TERM> results;
+  std::vector<typename B::Term> results;
   for (;;) {
     JVGuard result(((jq_next_fn)g_jq_loader.jq_next)(jq.get()));
     if (!result.valid()) {
@@ -147,23 +174,24 @@ inline ERL_NIF_TERM jq_query(ErlNifEnv* env, const ErlNifBinary& input,
     std::string_view sv(((jv_string_value_fn)g_jq_loader.jv_string_value)(text.get()),
                         ((jv_string_length_bytes_fn)g_jq_loader.jv_string_length_bytes)(((jv_copy_fn)g_jq_loader.jv_copy)(text.get())));
 
-    auto [input_bin, p] = make_binary(env, sv.size());
+    typename B::Term input_bin;
+    unsigned char* p = B::make_new_binary(env, sv.size(), &input_bin);
     memcpy(p, sv.data(), sv.size());
 
-    JSONDecoder dec(env, opts, reinterpret_cast<const char*>(p), sv.size(), input_bin);
+    JSONDecoderT<B> dec(env, opts, reinterpret_cast<const char*>(p), sv.size(), input_bin);
     auto [success, decoded] = dec.decode(reinterpret_cast<const char*>(p), sv.size());
 
     if (!success) [[unlikely]]
-      return enif_make_tuple2(env, AM_ERROR, AM_JQ_DECODE_ERROR);
+      return B::make_tuple2(env, B::am_error(), B::am_jq_decode_error());
 
-    results.push_back(decoded);
+    results.push_back(std::move(decoded));
   }
 
   if (!err_msg.empty())
-    return enif_make_tuple2(env, AM_ERROR, make_binary(env, err_msg));
+    return B::make_tuple2(env, B::am_error(), make_binary_term<B>(env, err_msg));
 
-  return enif_make_tuple2(env, AM_OK,
-    enif_make_list_from_array(env, results.data(), static_cast<unsigned>(results.size())));
+  return B::make_tuple2(env, B::am_ok(),
+    B::make_list_from_array(env, results.data(), results.size()));
 }
 
 } // namespace glz
@@ -172,9 +200,11 @@ inline ERL_NIF_TERM jq_query(ErlNifEnv* env, const ErlNifBinary& input,
 
 namespace glz {
 
-inline ERL_NIF_TERM jq_query(ErlNifEnv* env, const ErlNifBinary&, const ErlNifBinary&, const JSONDecodeOpts&)
+template <class B>
+inline typename B::Term jq_query(typename B::Env* env, const typename B::Bytes&,
+                                 const typename B::Bytes&, const JSONDecodeOptsT<B>&)
 {
-  return enif_make_tuple2(env, AM_ERROR, AM_JQ_NOT_AVAILABLE);
+  return B::make_tuple2(env, B::am_error(), B::am_jq_not_available());
 }
 
 } // namespace glz
