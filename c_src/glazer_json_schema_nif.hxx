@@ -299,7 +299,7 @@ inline ERL_NIF_TERM validate_impl(ErlNifEnv* env, int argc, const ERL_NIF_TERM a
   // Report work to scheduler
   update_reduction_count(env, estimated_work_us / 10);
 
-  return success ? result_term : enif_make_tuple2(env, AM_ERROR, result_term);
+  return success ? checked_term(result_term) : enif_make_tuple2(env, AM_ERROR, checked_term(result_term));
 }
 
 inline ERL_NIF_TERM nif_validate_dirty(ErlNifEnv* env, int argc, const ERL_NIF_TERM argv[]) {
@@ -367,7 +367,7 @@ ERL_NIF_TERM nif_validate_term(ErlNifEnv* env, int argc, const ERL_NIF_TERM argv
     opts.timeout_ms
   );
 
-  return valid ? result_term : enif_make_tuple2(env, AM_ERROR, result_term);
+  return valid ? checked_term(result_term) : enif_make_tuple2(env, AM_ERROR, checked_term(result_term));
 }
 
 // NIF lifecycle functions defined in glazer_nif.cpp

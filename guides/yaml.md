@@ -120,17 +120,14 @@ All functions below are in `glazer_yaml`.
 
 ```sh
 $ make bench-yaml
-===> Running benchmarks (optimization: O3 - PGO)
 
 (numbers in µs)
 YAML             openrtb (1.3K)       esad (1.3K)         small (0.1K)
                 decode   encode     decode   encode     decode   encode
 -------------------------------------------------------------------------
-glazer             8.8      2.6        5.9      2.0        1.0      0.4
-yaml_rustler      39.1      n/a       23.9      n/a        3.7      n/a
-fast_yaml         56.3     21.5       32.0     13.2        6.3      2.7
-yamerl           587.7      n/a      408.5      n/a      180.2      n/a
-ymlr               n/a     17.6        n/a     13.5        n/a      1.9
-===> Running benchmarks (optimization: O3 - PGO)
-===> Process niceness: 0 (lower is higher priority)
+glazer            11.1      4.8        8.8      3.5        1.3      0.7
+yaml_rustler      72.3      n/a       43.8      n/a        7.9      n/a
+fast_yaml         98.4     38.3       57.2     23.9       12.3      5.3
+yamerl          1135.2      n/a      812.3      n/a      388.6      n/a
+ymlr               n/a     32.9        n/a     27.4        n/a      3.7
 ```

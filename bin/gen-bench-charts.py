@@ -76,6 +76,11 @@ CHARTS_URL = "https://raw.githubusercontent.com/saleyn/glazer/benchmark-charts"
 NUM_RE = re.compile(r"[-+]?\d+(?:\.\d+)?")
 
 
+def is_table_value(tok):
+    """True for a benchmark cell: a number, N/A or TIMEOUT (any case for N/A)."""
+    return tok.upper() in ("N/A", "TIMEOUT") or NUM_RE.fullmatch(tok) is not None
+
+
 def find_heading(text, heading):
     """
     Return the index of `heading` in `text`, also matching headings wrapped
@@ -142,14 +147,20 @@ def parse_table(lines):
         group_labels.append(label)
         group_sizes[label] = size
 
+    # A table row is a library name followed by exactly one value per column.
+    # The first line that is not a row (the "===>" progress lines, or build
+    # output such as "CXX" or "LINK" that follows the table) ends the table.
+    expected = 2 * len(group_labels)
     rows = []
     for line in lines[sep_idx + 1:]:
         line = line.rstrip()
         if not line.strip() or line.startswith("```"):
             continue
         parts = line.split()
-        name = parts[0]
         rest = parts[1:]
+        if len(rest) != expected or not all(is_table_value(tok) for tok in rest):
+            break
+        name = parts[0]
         values = []
         for tok in rest:
             if tok.upper() == "N/A":
@@ -182,7 +193,7 @@ PALETTE_DARK = [
 # Accent color for the glazer bars: the bright cyan from the glazer logo,
 # set apart from the rest of the pale harmonic palette.
 ACCENT_LIGHT = "#00a6e6"
-ACCENT_DARK = "#00b5fe"
+ACCENT_DARK  = "#00b5fe"
 
 STYLE = """
   <style>
@@ -240,7 +251,13 @@ def render_cell(values_by_lib, mode, x0, y0, w, h, title):
     """
     Render one bar chart (single group of bars, one per library) into the
     rectangle (x0, y0, w, h). values_by_lib: [(libname, value_or_None_or_TIMEOUT)].
+    Bars are drawn fastest first; N/A and TIMEOUT cells go last.
     """
+    def speed_key(v):
+        return (0, v) if isinstance(v, (int, float)) else (1, 0)
+
+    values_by_lib = sorted(values_by_lib, key=lambda item: speed_key(item[1]))
+
     margin_left = 50
     margin_right = 10
     margin_top = 18
@@ -405,6 +422,16 @@ def extract_bench_blocks(text):
             if not line.strip() and table_lines:
                 break
             table_lines.append(line)
+
+        # CI prints build and progress output right after a table, with no blank
+        # line in between. Keep only the header, separator and parsed rows.
+        try:
+            _, _, rows = parse_table(table_lines)
+        except ValueError:
+            rows = None
+        if rows is not None:
+            sep_idx = next(i for i, line in enumerate(table_lines) if line.startswith("---"))
+            table_lines = table_lines[:sep_idx + 1 + len(rows)]
         block = "\n".join(table_lines).rstrip()
 
         fmt = None
@@ -525,6 +552,8 @@ def svg_validate_chart(title, names, values, classes, width=400, height=240):
         f'{STYLE}<rect width="{width}" height="{height}" class="bg"/>\n{body}\n</svg>\n'
     )
 
+# Benchmark datasets left out of the schema-validation charts.
+SCHEMA_CHART_SKIP = {"esad"}
 
 def schema_charts(table_text):
     """
@@ -548,6 +577,8 @@ def schema_charts(table_text):
 
     charts = []
     for gi, (gname, gsize) in enumerate(groups):
+        if gname in SCHEMA_CHART_SKIP:
+            continue
         ordered = sorted(((name, nums[2 * gi + 1]) for name, nums in rows),
                          key=lambda item: item[1])
         title = f"{gname} ({gsize}) validate, µs"
@@ -561,17 +592,14 @@ def schema_charts(table_text):
 
 def schema_markdown(table_text, charts):
     """
-    Markdown for the schema-validation section: a two-column HTML table with the
-    SVG charts (two per row, 50% each), followed by the table in a collapsible block.
+    Markdown for the schema-validation section: one centered paragraph that holds
+    all the SVG charts side by side (no HTML table, which GitHub frames with borders),
+    followed by the table in a collapsible block.
     """
-    cells = [f'<td width="50%"><img src="{CHARTS_URL}/{fn}" alt="{html.escape(title)}" '
-             f'width="100%"></td>' for fn, title, _ in charts]
-    if len(cells) % 2:
-        cells.append('<td width="50%"></td>')
-    table = ['<table width="100%">']
-    for k in range(0, len(cells), 2):
-        table += ["<tr>", *cells[k:k + 2], "</tr>"]
-    table.append("</table>")
+    width = f"{100 // len(charts) - 1}%"
+    imgs = [f'<img src="{CHARTS_URL}/{fn}" alt="{html.escape(title)}" width="{width}">'
+            for fn, title, _ in charts]
+    table = ['<p align="center">', *imgs, "</p>"]
 
     details = "\n".join([
         "<details>",
@@ -606,7 +634,17 @@ def replace_bench_table(guide_text, heading, new_table, guide_name):
     # ⭐ NEW: strip trailing whitespace from every line
     cleaned_table = "\n".join(line.rstrip() for line in new_table.splitlines())
 
-    new_block = block[:table_idx] + cleaned_table
+    # Keep the opening fence line and the command lines before the table (for
+    # example "$ make bench-json"). Drop the "===>" build progress lines.
+    opening_end = block.index("\n") + 1
+    prefix_lines = [line for line in block[opening_end:table_idx].splitlines()
+                    if not line.startswith("===>")]
+    while prefix_lines and not prefix_lines[-1].strip():
+        prefix_lines.pop()
+    prefix = "".join(line + "\n" for line in prefix_lines)
+    if prefix:
+        prefix += "\n"
+    new_block = block[:opening_end] + prefix + cleaned_table
     new_text = guide_text[:fence_open] + new_block + guide_text[fence_close:]
     return new_text, True
 

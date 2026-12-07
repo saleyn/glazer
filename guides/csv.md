@@ -248,17 +248,16 @@ All functions below are in `glazer_csv`.
 
 ```sh
 $ make bench-csv
-===> Running benchmarks (optimization: O3 - PGO)
 
 (numbers in µs)
 CSV               small (1.3K)          medium (130.9K)         large (3433.1K)
                 decode     encode       decode     encode       decode     encode
 -----------------------------------------------------------------------------------
-glazer             2.5        1.1        223.1      115.8      10226.5     3937.9
-erl_csv            5.1        6.7        509.4      518.0      21580.3    26902.5
-rusty_csv          7.6        n/a        265.8        n/a      10675.5        n/a
-nimble_csv        10.7        8.7       1374.7     1085.7      74135.6    49704.8
-csv               27.8       68.4       2123.1     5972.3     129914.1   214490.4
+glazer             4.2        1.9        399.4      173.8      16127.5     5500.7
+erl_csv            8.9       12.1        899.7      971.4      32075.6    43158.5
+rusty_csv         12.3        n/a        519.2        n/a      18252.0        n/a
+nimble_csv        20.5       18.3       2418.0     1796.7     110004.9    67105.6
+csv               46.1      125.8       3737.0    11450.3     194872.8   329387.7
 ```
 
 ### glazer vs rusty_csv

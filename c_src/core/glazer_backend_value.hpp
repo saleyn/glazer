@@ -1043,7 +1043,7 @@ static inline Term am_enomem() {
 
   static inline void consume_timeslice(Env*, size_t) {}
 
-  static inline Term none() { return Term(); }
+  static inline Term none() { return Term{}; }
 
   static inline uintptr_t term_word(const Term& t)
   {

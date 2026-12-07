@@ -1515,7 +1515,7 @@ bool SchemaValidatorT<B>::check_unevaluated_properties(
     std::string name;
     if (!get_string(key, name))
       continue;
-    if (ctx.m_eval && ctx.m_eval->props.count(name))
+    if (ctx.m_eval && ctx.m_eval->props.contains(name))
       continue;
 
     Term name_term = binary_term(name);
@@ -1557,7 +1557,7 @@ bool SchemaValidatorT<B>::check_unevaluated_items(
   Term head, tail = term;
   size_t index = 0;
   while (B::get_list_cell(m_env, tail, &head, &tail)) {
-    if (index < covered || (ctx.m_eval && ctx.m_eval->item_set.count(index))) {
+    if (index < covered || (ctx.m_eval && ctx.m_eval->item_set.contains(index))) {
       ++index;
       continue;
     }

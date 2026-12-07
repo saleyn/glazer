@@ -51,7 +51,7 @@ ERL_NIF_TERM nif_json_try_decode(ErlNifEnv* env, int argc, const ERL_NIF_TERM ar
   if (enif_inspect_binary(env, argv[0], &bin)) [[likely]] {
     if (bin.size < DIRTY_THRESHOLD) {
       auto [success, res] = do_json_try_decode(env, bin, argc, argv);
-      return enif_make_tuple2(env, success ? AM_OK : AM_ERROR, res);
+      return enif_make_tuple2(env, ok_error(success), checked_term(res));
     }
     sched_argv[0] = argv[0];
     sched_argv[1] = argc > 1 ? argv[1] : enif_make_list(env, 0);
@@ -65,7 +65,7 @@ ERL_NIF_TERM nif_json_try_decode(ErlNifEnv* env, int argc, const ERL_NIF_TERM ar
     if (bin.size < DIRTY_THRESHOLD) {
       ERL_NIF_TERM inline_argv[2] = { bin_term, argc > 1 ? argv[1] : enif_make_list(env, 0) };
       auto [success, res] = do_json_try_decode(env, bin, argc, inline_argv);
-      return enif_make_tuple2(env, success ? AM_OK : AM_ERROR, res);
+      return enif_make_tuple2(env, success ? AM_OK : AM_ERROR, checked_term(res));
     }
     sched_argv[0] = bin_term;
     sched_argv[1] = argc > 1 ? argv[1] : enif_make_list(env, 0);
@@ -150,7 +150,7 @@ static ERL_NIF_TERM do_json_try_encode(ErlNifEnv* env, int argc, const ERL_NIF_T
                           nif_guard<nif_json_try_encode_dirty>, argc, argv)
       : enif_make_tuple2(env, AM_ERROR,
           enif_make_tuple2(env, AM_ENCODE_ERROR,
-            enif_make_tuple2(env, make_binary(env, std::string_view(enc.err())), enc.err_term())));
+            enif_make_tuple2(env, make_binary(env, std::string_view(enc.err())), checked_term(enc.err_term()))));
 
   if (!opts.pretty) {
     update_reduction_count(env, out.view().size());
@@ -223,7 +223,7 @@ static ERL_NIF_TERM do_json_encode(ErlNifEnv* env, int argc, const ERL_NIF_TERM 
                                  nif_guard<nif_json_encode_dirty>, argc, argv);
       return enif_raise_exception(env,
         enif_make_tuple2(env, AM_ENCODE_ERROR,
-          enif_make_tuple2(env, make_binary(env, std::string_view(enc.err())), enc.err_term())));
+          enif_make_tuple2(env, make_binary(env, std::string_view(enc.err())), checked_term(enc.err_term()))));
     }
 
     const size_t n = out.view().size();
@@ -293,7 +293,7 @@ static ERL_NIF_TERM do_json_encode_ndjson(ErlNifEnv* env, int argc, const ERL_NI
                                    nif_guard<nif_json_encode_ndjson_dirty>, argc, argv);
         return enif_raise_exception(env,
           enif_make_tuple2(env, AM_ENCODE_ERROR,
-            enif_make_tuple2(env, make_binary(env, std::string_view(enc.err())), enc.err_term())));
+            enif_make_tuple2(env, make_binary(env, std::string_view(enc.err())), checked_term(enc.err_term()))));
       }
       out.push('\n');
     }

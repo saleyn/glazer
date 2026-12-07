@@ -6,6 +6,7 @@
 /obj/
 /test/bench-go/bench
 /bin/__pycache__/
+/assets/bench*.svg
 erl_crash.dump
 rebar3.crashdump
 perf.txt

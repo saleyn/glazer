@@ -50,16 +50,16 @@ public:
 
 private:
   Env* m_env;
-  std::vector<uint8_t> m_bytecode;                       // Program currently being emitted
-  std::vector<std::vector<uint8_t>> m_programs;          // Programs, by index (0 = root)
+  std::vector<uint8_t> m_bytecode;                        // Program currently being emitted
+  std::vector<std::vector<uint8_t>> m_programs;           // Programs, by index (0 = root)
   // Documents and anchors visible to $ref ("" is the root document)
   std::vector<std::pair<std::string, Term>> m_external;
-  std::unordered_map<std::string, Term> m_documents;   // uri -> schema
-  std::unordered_map<std::string, Term> m_anchors;     // "uri#name" -> schema
-  std::unordered_map<std::string, size_t> m_ref_programs;      // "uri#pointer" -> program
-  bool m_format_assertion = true;    // `format` is asserted unless compile_schema sets it off
-  std::string m_base;                                          // document being compiled
-  std::vector<std::string> m_program_docs;                     // document of each program
+  std::unordered_map<std::string, Term> m_documents;      // uri -> schema
+  std::unordered_map<std::string, Term> m_anchors;        // "uri#name" -> schema
+  std::unordered_map<std::string, size_t> m_ref_programs; // "uri#pointer" -> program
+  bool m_format_assertion = true;   // `format` is asserted unless compile_schema sets it off
+  std::string m_base;                                     // document being compiled
+  std::vector<std::string> m_program_docs;                // document of each program
   Term m_root_term = B::none();
 
   struct DynamicAnchorDef {
@@ -67,7 +67,7 @@ private:
     std::string doc;
     Term term;
   };
-  std::vector<DynamicAnchorDef> m_dynamic_anchors;
+  std::vector<DynamicAnchorDef>   m_dynamic_anchors;
   std::unordered_set<std::string> m_dynamic_names;      // names used by compiled $dynamicRef
   std::unordered_map<std::string, std::string> m_aliases; // retrieval URL -> canonical ($id) URI
   bool m_skip_id = false;   // the next schema's $id is already resolved into m_base

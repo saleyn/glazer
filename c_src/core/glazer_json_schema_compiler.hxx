@@ -75,7 +75,7 @@ std::pair<bool, CompiledSchemaT<B>> SchemaCompilerT<B>::compile(
   // Index embedded resources and anchors in every document before compiling
   prescan(schema_term, "");
   for (const auto& [uri, doc] : m_external)
-    prescan(doc, m_aliases.count(uri) ? m_aliases[uri] : uri);
+    prescan(doc, m_aliases.contains(uri) ? m_aliases[uri] : uri);
 
   // Program 0 is the root; "#" names it
   m_ref_programs["#"] = 0;
@@ -95,7 +95,7 @@ std::pair<bool, CompiledSchemaT<B>> SchemaCompilerT<B>::compile(
     auto defs = m_dynamic_anchors;   // compile_target does not add to this list
     for (const auto& def : defs) {
       std::string key = def.doc + "#" + def.name;
-      if (compiled.count(key) || !m_dynamic_names.count(def.name))
+      if (compiled.contains(key) || !m_dynamic_names.contains(def.name))
         continue;
       size_t idx = 0;
       if (!compile_target(key, def.term, def.doc, idx, error_msg))
@@ -1011,9 +1011,9 @@ void SchemaCompilerT<B>::prescan(Term node, const std::string& base) {
     std::string kw;
     if (!get_string(key, kw))
       continue;
-    if (single_schema.count(kw) || schema_list.count(kw)) {
+    if (single_schema.contains(kw) || schema_list.contains(kw)) {
       prescan(child, current);
-    } else if (schema_map.count(kw) && B::is_map(m_env, child)) {
+    } else if (schema_map.contains(kw) && B::is_map(m_env, child)) {
       auto entries = B::MapIter::create(m_env, child);
       if (!entries) continue;
       Term ekey, evalue;

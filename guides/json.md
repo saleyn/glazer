@@ -599,21 +599,18 @@ A comparison benchmark against other JSON libraries (`simdjsone`,
 
 ```sh
 $ make bench-json
-===> Running benchmarks (optimization: O3 - PGO)
 
 (numbers in µs)
 JSON           twitter (616.7K)   twitter2 (758.0K)     openrtb (1.2K)       esad (1.3K)         small (0.1K)
                decode   encode     decode   encode     decode   encode     decode   encode     decode   encode
 ----------------------------------------------------------------------------------------------------------------
-glazer          718.2    275.9     1037.5    499.2        2.3      1.3        1.4      0.7        0.3      0.2
-torque          701.0    306.2     1066.3    504.8        2.2      1.4        1.5      0.9        0.3      0.3
-jiffy          2150.7    721.6     1990.6   1559.7        3.5      3.1        2.3      1.7        0.4      0.5
-json           2803.7   2159.6     4438.9   4366.2        6.2      5.2        3.1      3.2        0.9      0.7
-euneus         2475.8   2120.1     4443.7   4620.4        6.8      5.2        3.5      3.7        1.2      1.1
-thoas          3726.2   3572.1     6175.5   7294.7        6.9      7.2        4.6      5.4        0.9      0.9
-jason          4276.6   3312.5     6159.8   6484.3        8.0      7.2        5.0      5.2        1.0      0.9
-===> Running benchmarks (optimization: O3 - PGO)
-===> Process niceness: 0 (lower is higher priority)
+glazer         1236.7    516.8     1874.2    870.1        4.3      2.4        2.7      1.4        0.6      0.5
+torque         1254.6    637.6     1946.5   1102.7        3.9      2.7        2.6      1.6        0.6      0.5
+jiffy          3800.9   1447.0     4081.7   3114.1        7.4      6.5        4.7      3.7        0.9      1.0
+json           4753.4   3353.1     7457.3   6189.0       11.9      9.4        6.0      5.7        1.8      1.3
+euneus         4456.6   3439.8     7870.0   6391.7       13.4     10.1        6.8      7.1        2.3      1.9
+thoas          5950.2   5376.9    10426.3   9408.5       13.4     14.3        9.2     10.9        1.8      1.6
+jason          6793.3   5105.6    10934.0   9093.0       15.8     13.8       10.2     10.1        2.0      1.6
 ```
 
 (requires the `bench`/`dev` Mix dependencies — see `mix.exs`).

@@ -195,10 +195,27 @@ inline ERL_NIF_TERM make_binary(ErlNifEnv* env, const std::string& s)
   return make_binary(env, std::string_view(s));
 }
 
+// The core's "no term" value is 0 in the NIF backend (NifTerm::none()). It is
+// not a term, so it must never reach Erlang. A core that fails without a
+// message can return it. These helpers map it to internal_error at the boundary.
+inline ERL_NIF_TERM ok_error(bool ok)
+{
+  static const ERL_NIF_TERM ok_term[] = { AM_ERROR, AM_OK };
+  return ok_term[ok];
+}
+
+// The core's "no term" value is 0 in the NIF backend (NifTerm::none()). It is
+// not a term, so it must never reach Erlang. A core that fails without a
+// message can return it. These helpers map it to internal_error at the boundary.
+inline ERL_NIF_TERM checked_term(ERL_NIF_TERM term)
+{
+  return term ? term : AM_INTERNAL_ERROR;
+}
+
 inline ERL_NIF_TERM make_tuple(ErlNifEnv* env, std::tuple<bool, ERL_NIF_TERM> result)
 {
   auto [success, term] = result;
-  return enif_make_tuple2(env, success ? AM_OK : AM_ERROR, term);
+  return enif_make_tuple2(env, ok_error(success && term), checked_term(term));
 }
 
 } // namespace glz

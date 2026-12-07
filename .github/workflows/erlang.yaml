@@ -10,6 +10,10 @@ on:
 
 env:
   OTP_LATEST: 29
+  # The one workload whose perf.txt feeds the charts, the README images and the
+  # benchmark-charts branch. LLVM-19 was faster than GNU-14 in every cell
+  # (current artifacts: geometric-mean time 0.68x of GNU).
+  CHARTS_COMPILER: GNU-14  # LLVM-19
 
 jobs:
   linux:
@@ -112,7 +116,7 @@ jobs:
       - name: Schema validation benchmark
         # Appended to perf.txt for the artifact. benchmark-sv must not get
         # OPTIMIZE=1 (the target builds -O3 without PGO; see the validation guide).
-        if: ${{ matrix.otp == env.OTP_LATEST }}
+        if: ${{ matrix.otp == env.OTP_LATEST && matrix.compiler.compiler == env.CHARTS_COMPILER }}
         env:
           SKIP_PRECOMPILED_NIF: "1"
         run: |
@@ -120,17 +124,17 @@ jobs:
           make N=5 benchmark-sv 2>&1 | tee -a perf.txt
       - name: Generate benchmark charts
         # Writes the SVG charts to assets/ (the workspace copy is not committed)
-        if: ${{ matrix.otp == env.OTP_LATEST }}
+        if: ${{ matrix.otp == env.OTP_LATEST && matrix.compiler.compiler == env.CHARTS_COMPILER }}
         run: python3 bin/gen-bench-charts.py perf.txt
       - name: Upload benchmark results
-        if: ${{ matrix.otp == env.OTP_LATEST }}
+        if: ${{ matrix.otp == env.OTP_LATEST && matrix.compiler.compiler == env.CHARTS_COMPILER }}
         uses: actions/upload-artifact@v4
         with:
           name: perf-${{ matrix.compiler.compiler }}-otp${{ matrix.otp }}
           path: perf.txt
           if-no-files-found: error
       - name: Upload benchmark charts
-        if: ${{ matrix.otp == env.OTP_LATEST }}
+        if: ${{ matrix.otp == env.OTP_LATEST && matrix.compiler.compiler == env.CHARTS_COMPILER }}
         uses: actions/upload-artifact@v4
         with:
           name: charts-${{ matrix.compiler.compiler }}-otp${{ matrix.otp }}
@@ -138,7 +142,7 @@ jobs:
           if-no-files-found: error
       - name: Publish benchmark charts
         # The README links to the benchmark-charts branch, so only main pushes publish
-        if: ${{ matrix.otp == env.OTP_LATEST && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        if: ${{ matrix.otp == env.OTP_LATEST && matrix.compiler.compiler == env.CHARTS_COMPILER && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
         run: |
           set -euo pipefail
           wt="$RUNNER_TEMP/charts"

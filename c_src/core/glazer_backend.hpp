@@ -19,7 +19,7 @@
 //
 // and these static functions (the NIF backend's names are the reference):
 //   term_kind(env, t) -> TermKind    classify a term
-//   none()                           the "no term" value
+//   none()                           the "no term" value, an integer (0 in NifTerm)
 //   am_*()                           one accessor per atom the core uses
 //   runtime_null()                   the null atom of the runtime
 //   get_int64/get_uint64/get_double/get_int/get_uint(env, t, &out) -> bool

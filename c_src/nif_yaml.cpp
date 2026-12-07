@@ -140,7 +140,7 @@ static ERL_NIF_TERM do_yaml_encode(ErlNifEnv* env, int argc, const ERL_NIF_TERM 
       if (enc.err())
         return enif_raise_exception(env,
           enif_make_tuple2(env, AM_ENCODE_ERROR,
-            enif_make_tuple2(env, make_binary(env, std::string_view(enc.err())), enc.err_term())));
+            enif_make_tuple2(env, make_binary(env, std::string_view(enc.err())), checked_term(enc.err_term()))));
       return enif_raise_exception(env, AM_INVALID_INPUT);
     }
 

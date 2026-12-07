@@ -167,15 +167,15 @@ struct YAMLDecodeOptsT {
   using Term = typename B::Term;
   using Env  = typename B::Env;
 
-  Term null_term     = B::none();
-  bool         hdr_atom    = false;
-  bool         hdr_existing_atom = false;
-  bool         yaml_1_1_bools = false;
+  Term null_term         = B::none();
+  bool hdr_atom          = false;
+  bool hdr_existing_atom = false;
+  bool yaml_1_1_bools    = false;
   // When true, scalars are copied into fresh binaries instead of referencing
   // the input via sub-binary. Use this when decoded scalars will outlive the
   // input binary by a large margin: without it, one live scalar keeps the
   // entire input buffer from being collected.
-  bool         copy_strings  = false;
+  bool copy_strings      = false;
 };
 
 template <class B>

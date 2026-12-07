@@ -93,7 +93,7 @@ static ERL_NIF_TERM do_csv_encode(ErlNifEnv* env, int argc, const ERL_NIF_TERM a
                                  nif_guard<nif_csv_encode_dirty>, argc, argv);
       return enif_raise_exception(env,
         enif_make_tuple2(env, AM_ENCODE_ERROR,
-          enif_make_tuple2(env, make_binary(env, std::string_view(enc.err())), enc.err_term())));
+          enif_make_tuple2(env, make_binary(env, std::string_view(enc.err())), checked_term(enc.err_term()))));
     }
 
     update_reduction_count(env, out.view().size());

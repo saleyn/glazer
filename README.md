@@ -199,13 +199,9 @@ runs the EUnit test suite via `rebar3 eunit`.
   3–27× faster than `ex_json_schema`. Schema compilation is about 3× faster than `jsv` for
   the openrtb and small schemas, but `jsv` compiles the twitter schema about 2.5× faster.
 
-<table width="100%">
-<tr>
-<td width="33%"><img src="https://raw.githubusercontent.com/saleyn/glazer/benchmark-charts/bench_small.svg" width="100%" alt="Small file benchmarks (JSON/YAML/CSV)"/></td>
-<td width="33%"><img src="https://raw.githubusercontent.com/saleyn/glazer/benchmark-charts/bench_medium.svg" width="100%" alt="Medium file benchmarks (JSON/YAML/CSV)"/></td>
-<td width="33%"><img src="https://raw.githubusercontent.com/saleyn/glazer/benchmark-charts/bench_large.svg" width="100%" alt="Large file benchmarks (JSON/YAML/CSV)"/></td>
-</tr>
-</table>
+<p align="center"><img src="https://raw.githubusercontent.com/saleyn/glazer/benchmark-charts/bench_small.svg" width="100%" alt="Small file benchmarks (JSON/YAML/CSV)"/></p>
+<p align="center"><img src="https://raw.githubusercontent.com/saleyn/glazer/benchmark-charts/bench_medium.svg" width="100%" alt="Medium file benchmarks (JSON/YAML/CSV)"/></p>
+<p align="center"><img src="https://raw.githubusercontent.com/saleyn/glazer/benchmark-charts/bench_large.svg" width="100%" alt="Large file benchmarks (JSON/YAML/CSV)"/></p>
 
 Each chart compares glazer against other libraries for JSON/YAML/CSV
 decode and encode on a representative small/medium/large file. Charts are
@@ -284,30 +280,25 @@ a schema registry. The full guide is in [Validation Guide](guides/json-validatio
 [Benchmarking schema validation](guides/json-validation.md#benchmarking-schema-validation))
 
 <!-- bench-sv:start -->
-<table width="100%">
-<tr>
-<td width="50%"><img src="https://raw.githubusercontent.com/saleyn/glazer/benchmark-charts/bench-sv-twitter.svg" alt="twitter (616.7K) validate, µs" width="100%"></td>
-<td width="50%"><img src="https://raw.githubusercontent.com/saleyn/glazer/benchmark-charts/bench-sv-openrtb.svg" alt="openrtb (1.2K) validate, µs" width="100%"></td>
-</tr>
-<tr>
-<td width="50%"><img src="https://raw.githubusercontent.com/saleyn/glazer/benchmark-charts/bench-sv-small.svg" alt="small (0.1K) validate, µs" width="100%"></td>
-<td width="50%"></td>
-</tr>
-</table>
+<p align="center">
+<img src="https://raw.githubusercontent.com/saleyn/glazer/benchmark-charts/bench-sv-twitter.svg" alt="twitter (616.7K) validate, µs" width="32%">
+<img src="https://raw.githubusercontent.com/saleyn/glazer/benchmark-charts/bench-sv-openrtb.svg" alt="openrtb (1.2K) validate, µs" width="32%">
+<img src="https://raw.githubusercontent.com/saleyn/glazer/benchmark-charts/bench-sv-small.svg" alt="small (0.1K) validate, µs" width="32%">
+</p>
 
 <details>
 <summary>Table</summary>
 
 ```
 (numbers in µs)
-Schema               twitter (616.7K)         openrtb (1.2K)           small (0.1K)     
-Validation Lib      compile   validate      compile   validate      compile   validate  
-----------------------------------------------------------------------------------------
-glazer                169.5     2214.1        162.0       28.0         13.9        2.7  
-ex_json_schema       2734.3    16017.6       3038.8      126.5       2268.6       17.9  
-json_xema           34964.9     4834.8      10638.3       34.2        961.3        5.6  
-jsv                   253.1     3565.1        346.0       40.4         46.4        4.4  
-exonerate          288504.7     4385.9     310980.8       47.2      42767.6        6.4
+Schema               twitter (616.7K)         openrtb (1.2K)           esad (1.3K)             small (0.1K)     
+Validation Lib      compile   validate      compile   validate      compile   validate      compile   validate  
+----------------------------------------------------------------------------------------------------------------
+glazer                116.2      273.5        115.1        4.4        131.6        2.4         14.1        0.4
+ex_json_schema       1778.0     7043.2       1930.4       70.6       1881.9       23.6       1447.4       11.0
+json_xema            9915.0     1516.4       7087.6       20.1       6842.4        6.5        660.3        3.3
+jsv                   167.4     1983.0        205.4       29.4        204.4        9.1         33.2        4.0
+exonerate          177338.0     2482.1     201442.0       36.1     201189.7       10.0      28655.6        4.4
 ```
 
 </details>

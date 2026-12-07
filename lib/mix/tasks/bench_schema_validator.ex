@@ -50,6 +50,7 @@ defmodule Mix.Tasks.BenchSchemaValidator do
   @data_files [
     {"twitter", "test/data/twitter.json", "test/data/schemas/twitter.schema.json"},
     {"openrtb", "test/data/openrtb.json", "test/data/schemas/openrtb.schema.json"},
+    {"esad",    "test/data/esad.json",    "test/data/schemas/openrtb.schema.json"},
     {"small",   "test/data/small.json",   "test/data/schemas/small.schema.json"}
   ]
 
