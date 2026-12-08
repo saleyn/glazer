@@ -24,7 +24,7 @@
 #include <string>
 #include <vector>
 
-#include "glazer_json.hpp"
+#include "glazer_nif_types.hpp"
 
 // ---------------------------------------------------------------------------
 // Stub erl_nif term builders. A term is an index into a counter; nothing is
@@ -37,9 +37,9 @@ namespace {
 // In the BEAM these come from the process heap, a bump allocation with no libc
 // call, so this is a bump pool reset between decodes rather than malloc/free.
 // Requests beyond the pool fall back to malloc and are freed on reset.
-constexpr size_t POOL_BYTES = size_t(64) << 20;
-char*            g_pool = nullptr;
-size_t           g_pool_used = 0;
+constexpr size_t   POOL_BYTES  = size_t(64) << 20;
+char*              g_pool      = nullptr;
+size_t             g_pool_used = 0;
 std::vector<void*> g_overflow;
 unsigned long      g_next_term = 1;
 

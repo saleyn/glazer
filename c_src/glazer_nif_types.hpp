@@ -109,6 +109,7 @@ using JSONDecodeOpts    = JSONDecodeOptsT<NifTerm>;
 using JSONEncodeOpts    = JSONEncodeOptsT<NifTerm>;
 using JSONDecoder       = JSONDecoderT<NifTerm>;
 using JSONEncoder       = JSONEncoderT<NifTerm>;
+using HostedJSONEncoder = JSONEncoderT<NifTerm, HostedOutBuf>;
 
 using CSVFieldSpec      = CSVFieldSpecT<NifTerm>;
 using CSVDecodeOpts     = CSVDecodeOptsT<NifTerm>;

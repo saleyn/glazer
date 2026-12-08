@@ -28,7 +28,7 @@
 #include <string>
 #include <vector>
 
-#include "glazer_json.hpp"
+#include "glazer_nif_types.hpp"
 
 namespace {
 
@@ -337,7 +337,7 @@ static std::string read_file(const char* path) {
 
 // One encode, as the NIF does it: encode into an OutBuf, then copy into a binary.
 static size_t encode_once(ERL_NIF_TERM term, const glz::JSONEncodeOpts& opts) {
-  thread_local glz::OutBuf out;   // reused across calls, as the NIF does
+  thread_local glz::OutBuf4096 out;   // reused across calls, as the NIF does
   out.clear();
   glz::JSONEncoder enc{nullptr, opts, out};
   if (!enc.encode(term)) std::abort();

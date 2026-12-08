@@ -1219,7 +1219,8 @@ struct Scanner {
 // further ensure() calls inside the loop.  find_escape_pos bulk-skips clean
 // runs (NEON/AVX2/SSE2/table); ESCAPE_TAB handles special bytes with a
 // single indexed load + memcpy instead of a switch branch.
-inline void json_escape_string(std::string_view sv, OutBuf& out)
+template <class Buf>
+inline void json_escape_string(std::string_view sv, Buf& out)
 {
   out.ensure(sv.size() * 2 + 34);
 
@@ -1428,7 +1429,8 @@ inline int json_scan_validate(const char* data, size_t len)
 }
 
 // JSON-escape a UTF-8 byte sequence with optional forward slash escaping
-inline void json_escape_string_fwd_slash(std::string_view sv, OutBuf& out, bool escape_fwd_slash)
+template <class Buf>
+inline void json_escape_string_fwd_slash(std::string_view sv, Buf& out, bool escape_fwd_slash)
 {
   out.ensure(sv.size() * 2 + 2);
 
@@ -1540,7 +1542,8 @@ inline void json_escape_string_fwd_slash(std::string_view sv, OutBuf& out, bool 
 // JSON-escape a UTF-8 byte sequence, additionally escaping every non-ASCII
 // code point as \uXXXX (uescape), and/or replacing invalid UTF-8 byte
 // sequences with U+FFFD before escaping (force_utf8).
-inline void json_escape_string_unicode(std::string_view sv, OutBuf& out,
+template <class Buf>
+inline void json_escape_string_unicode(std::string_view sv, Buf& out,
                                        bool uescape, bool force_utf8, bool escape_fwd_slash = false)
 {
   out.reserve(sv.size() * 6 + 2);
@@ -1684,13 +1687,13 @@ static inline void short_copy(char* dst, const char* src, size_t n) {
   }
 }
 
-template <class B>
+template <class B, class Buf = OutBuf4096>
 struct JSONEncoderT {
   using Term  = typename B::Term;
   using Env   = typename B::Env;
   using Bytes = typename B::Bytes;
 
-  JSONEncoderT(Env* env, const JSONEncodeOptsT<B>& opts, OutBuf& out)
+  JSONEncoderT(Env* env, const JSONEncodeOptsT<B>& opts, Buf& out)
     : m_env(env), m_opts(opts), m_out(out), m_err(nullptr), m_err_term(B::none())
   {
     thread_local AtomNameCache<B> tl_atom_cache;
@@ -1912,38 +1915,43 @@ struct JSONEncoderT {
 #endif
   }
 
+  // Binaries as JSON strings. Kept out of encode() so that the dispatcher stays small.
+  [[gnu::noinline]] bool encode_string(Term term)
+  {
+    Bytes bin;
+    if (!B::inspect_binary(m_env, term, &bin)) return false;
+    if (over_budget(B::bytes_size(bin))) [[unlikely]] return budget_error(term);
+    const char* data = reinterpret_cast<const char*>(B::bytes_data(bin));
+    {
+      int rc = emit_plain_utf8(data, B::bytes_size(bin));
+      if (rc > 0) return true;
+      if (rc < 0) [[unlikely]] return error("invalid UTF-8 in string", term);
+    }
+    // emit_plain_utf8 returned 0: string has escape chars.
+    if (!m_opts.uescape && !m_opts.escape_fwd_slash && !m_opts.force_utf8) {
+      int rc = json_scan_validate(data, B::bytes_size(bin));
+      if (rc < 0) [[unlikely]]
+        return error("invalid UTF-8 in string", term);
+      if (rc > 0) {
+        m_out.push_quoted({data, B::bytes_size(bin)});
+        return true;
+      }
+      json_escape_string({data, B::bytes_size(bin)}, m_out);
+      return true;
+    }
+    // Slow path for special options.
+    const bool valid_utf8 = first_invalid_utf8(data, B::bytes_size(bin)) == UTF8_OK;
+    if (!m_opts.force_utf8 && !valid_utf8) [[unlikely]]
+      return error("invalid UTF-8 in string", term);
+    return escape_string({data, B::bytes_size(bin)});
+  }
+
   bool encode(Term term)
   {
     if (over_budget(0)) [[unlikely]] return budget_error(term);
     switch (B::term_kind(m_env, term)) {
-      case TermKind::Bitstring: {
-        Bytes bin;
-        if (!B::inspect_binary(m_env, term, &bin)) return false;
-        if (over_budget(B::bytes_size(bin))) [[unlikely]] return budget_error(term);
-        const char* data = reinterpret_cast<const char*>(B::bytes_data(bin));
-        {
-          int rc = emit_plain_utf8(data, B::bytes_size(bin));
-          if (rc > 0) return true;
-          if (rc < 0) [[unlikely]] return error("invalid UTF-8 in string", term);
-        }
-        // emit_plain_utf8 returned 0: string has escape chars.
-        if (!m_opts.uescape && !m_opts.escape_fwd_slash && !m_opts.force_utf8) {
-          int rc = json_scan_validate(data, B::bytes_size(bin));
-          if (rc < 0) [[unlikely]]
-            return error("invalid UTF-8 in string", term);
-          if (rc > 0) {
-            m_out.push_quoted({data, B::bytes_size(bin)});
-            return true;
-          }
-          json_escape_string({data, B::bytes_size(bin)}, m_out);
-          return true;
-        }
-        // Slow path for special options.
-        const bool valid_utf8 = first_invalid_utf8(data, B::bytes_size(bin)) == UTF8_OK;
-        if (!m_opts.force_utf8 && !valid_utf8) [[unlikely]]
-          return error("invalid UTF-8 in string", term);
-        return escape_string({data, B::bytes_size(bin)});
-      }
+      case TermKind::Bitstring:
+        return encode_string(term);
 
       case TermKind::Integer:
         return encode_integer(term);
@@ -1976,7 +1984,7 @@ struct JSONEncoderT {
 private:
   Env*                   m_env;
   const JSONEncodeOptsT<B>& m_opts;
-  OutBuf&               m_out;
+  Buf&               m_out;
   AtomNameCache<B>*     m_atom_cache;
   char                  m_atom_buf[256]; // scratch for atom → string_view
   const char*           m_err;
@@ -2258,7 +2266,7 @@ private:
     }
   }
 
-  inline bool encode_map(Term term)
+  [[gnu::noinline]] bool encode_map(Term term)
   {
     if (m_depth >= MAX_DEPTH) [[unlikely]] return error("exceeded maximum nesting depth", term);
     DepthScope depth_scope(m_depth);
@@ -2271,9 +2279,11 @@ private:
     Term k, v;
     bool first = true;
     while (iter->get_pair(&k, &v)) {
-      if (!first) m_out.push(',');
-      first = false;
-      if (!encode_member_key(k)) [[unlikely]] return error("cannot encode key", k);
+      if (!first)
+        m_out.push(',');
+      else
+        first = false;
+      if (!encode_member_key(k)) [[unlikely]] return error("cannot encode key",   k);
       if (!encode(v))            [[unlikely]] return error("cannot encode value", v);
       iter->next();
     }
@@ -2281,15 +2291,16 @@ private:
     return true;
   }
 
-  inline bool encode_list(Term term)
+  [[gnu::noinline]] bool encode_list(Term term)
   {
-    if (m_depth >= MAX_DEPTH) [[unlikely]] return error("exceeded maximum nesting depth", term);
+    if (m_depth >= MAX_DEPTH) [[unlikely]]
+      return error("exceeded maximum nesting depth", term);
     DepthScope depth_scope(m_depth);
     unsigned list_len = 0;
     if (B::get_list_length(m_env, term, &list_len)) [[likely]]
       m_out.reserve(static_cast<size_t>(list_len) * 12 + 2);
     m_out.push('[');
-    Term h, t = term;
+    Term h,  t = term;
     bool first = true;
     while (B::get_list_cell(m_env, t, &h, &t)) {
       if (!first) m_out.push(',');
@@ -2305,7 +2316,8 @@ private:
 
   bool encode_proplist_inline(Term term)
   {
-    if (m_depth >= MAX_DEPTH) [[unlikely]] return error("exceeded maximum nesting depth", term);
+    if (m_depth >= MAX_DEPTH) [[unlikely]]
+      return error("exceeded maximum nesting depth", term);
     DepthScope depth_scope(m_depth);
     unsigned list_len = 0;
     if (B::get_list_length(m_env, term, &list_len)) [[likely]]
@@ -2339,13 +2351,11 @@ private:
     if (!B::get_atom_length(m_env, term, &len)) [[unlikely]]
       return error("cannot convert atom to string", term);
 
-    if (len + 1 > sizeof(m_atom_buf)) {
-      char* tmp = static_cast<char*>(malloc(len + 1));
-      if (!tmp) return error("cannot convert atom to string", term);
+    if (len + 1 > sizeof(m_atom_buf)) [[unlikely]] {
+      OutBuf256  tmp_vec(len+1);
+      auto tmp = tmp_vec.data();
       B::get_atom(m_env, term, tmp, len + 1);
-      bool ok = append_escaped_latin1_atom(tmp, len);
-      free(tmp);
-      return ok;
+      return append_escaped_latin1_atom(tmp, len);
     }
 
     B::get_atom(m_env, term, m_atom_buf, sizeof(m_atom_buf));
@@ -2356,21 +2366,19 @@ private:
   // backend identity, without a call into the VM for each comparison.
   bool encode_atom(Term term) {
     const uintptr_t w = B::term_word(term);
-    if (w == B::term_word(m_opts.null_term)) { m_out.push("null", 4); return true; }
-    if (w == B::term_word(B::am_true()))  { m_out.push("true",  4); return true; }
-    if (w == B::term_word(B::am_false())) { m_out.push("false", 5); return true; }
-    if (w == B::term_word(B::am_nil()))   { m_out.push("null",  4); return true; }
+    if (w == B::term_word(B::am_true()))     { m_out.push("true",  4); return true; }
+    if (w == B::term_word(B::am_false()))    { m_out.push("false", 5); return true; }
+    if (w == B::term_word(m_opts.null_term) ||
+        w == B::term_word(B::am_nil()))      { m_out.push("null",  4); return true; }
     unsigned len = 0;
     if (!B::get_atom_length(m_env, term, &len)) [[unlikely]]
       return error("cannot convert atom to string", term);
 
     if (len + 1 > sizeof(m_atom_buf)) [[unlikely]] {
-      using SmartPtr = std::unique_ptr<char[], decltype(&free)>;
-
-      SmartPtr tmp(static_cast<char*>(malloc(len + 1)), &free);
-      if (!tmp) return error("cannot convert atom to string", term);
-      B::get_atom(m_env, term, tmp.get(), len + 1);
-      return append_escaped_latin1_atom(tmp.get(), len);
+      OutBuf1024 tmp_vec(len+1);
+      auto tmp = tmp_vec.data();
+      B::get_atom(m_env, term, tmp, len+1);
+      return append_escaped_latin1_atom(tmp, len);
     }
 
     B::get_atom(m_env, term, m_atom_buf, sizeof(m_atom_buf));
@@ -2382,7 +2390,7 @@ private:
   template <int N>
   bool error(const char (&err)[N], Term term) {
     if (!m_err) {
-      m_err = err;
+      m_err      = err;
       m_err_term = term;
     }
     return false;

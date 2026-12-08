@@ -273,8 +273,8 @@ struct ValidationErrorT {
 
   TermVec      path;          // [key1, 0, key2, ...] pointing to error location
   ErrorReason  reason;
-  Term reason_detail; // Extra detail (expected type, min value, etc.)
-  Term actual_value;  // The value that failed validation
+  Term         reason_detail; // Extra detail (expected type, min value, etc.)
+  Term         actual_value;  // The value that failed validation
 };
 
 

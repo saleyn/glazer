@@ -42,7 +42,7 @@ void expect(bool ok, const char* what, size_t n, size_t off) {
 // Encode `s` through emit_plain. Returns the result and fills `out` with the bytes.
 bool emit(const char* s, size_t n, std::string& out) {
   glz::JSONEncodeOpts opts{};
-  glz::OutBuf buf;
+  glz::OutBuf4096 buf;
   glz::JSONEncoder enc{nullptr, opts, buf};
   const bool ok = enc.emit_plain(s, n);
   out.assign(buf.m_data, buf.m_len);

@@ -139,7 +139,7 @@ static ERL_NIF_TERM do_json_try_encode(ErlNifEnv* env, int argc, const ERL_NIF_T
   // The size is measured while encoding: the normal run stops once the output
   // passes the budget and reruns on a dirty scheduler, which encodes without
   // a separate size pass. The buffer is thread-local, so it keeps its capacity.
-  thread_local OutBuf out;
+  thread_local OutBuf4096 out;
   out.clear();
 
   JSONEncoder enc{env, opts, out};
@@ -211,10 +211,10 @@ static ERL_NIF_TERM do_json_encode(ErlNifEnv* env, int argc, const ERL_NIF_TERM 
     // The size is measured while encoding: the normal run stops once the output
     // passes the budget and reruns on a dirty scheduler, which encodes without
     // a separate size pass.
-    OutBuf out;
+    HostedOutBuf out;
     out.attach(reinterpret_cast<char*>(bin.data), bin.size, &bin, encode_binary_resize);
 
-    JSONEncoder enc{env, opts, out};
+    HostedJSONEncoder enc{env, opts, out};
     enc.set_budget(budget);
     if (!enc.encode(argv[0])) [[unlikely]] {
       enif_release_binary(&bin);
@@ -277,7 +277,7 @@ static ERL_NIF_TERM do_json_encode_ndjson(ErlNifEnv* env, int argc, const ERL_NI
     return enif_make_badarg(env);
 
   try {
-    thread_local OutBuf out;
+    thread_local OutBuf4096 out;
     out.clear();
     ERL_NIF_TERM list = argv[0];
     ERL_NIF_TERM head;

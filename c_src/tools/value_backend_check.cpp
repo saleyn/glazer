@@ -60,7 +60,7 @@ bool json_round_trip(std::string_view text, std::string_view expected)
 
   glz::JSONEncodeOptsT<V> eopts;
   eopts.null_term = null_atom();
-  glz::OutBuf out;
+  glz::OutBuf4096 out;
   glz::JSONEncoderT<V> enc(nullptr, eopts, out);
   if (!enc.encode(value)) {
     std::printf("json encode failed for: %.*s\n", int(text.size()), text.data());
@@ -106,7 +106,7 @@ bool yaml_to_json(std::string_view text, std::string_view expected)
 
   glz::JSONEncodeOptsT<V> eopts;
   eopts.null_term = null_atom();
-  glz::OutBuf out;
+  glz::OutBuf4096 out;
   glz::JSONEncoderT<V> enc(nullptr, eopts, out);
   if (!enc.encode(value)) {
     std::printf("encode after yaml failed\n");
@@ -137,7 +137,7 @@ bool csv_to_json(std::string_view text, std::string_view expected)
 
   glz::JSONEncodeOptsT<V> eopts;
   eopts.null_term = null_atom();
-  glz::OutBuf out;
+  glz::OutBuf4096 out;
   glz::JSONEncoderT<V> enc(nullptr, eopts, out);
   if (!enc.encode(value)) {
     std::printf("encode after csv failed\n");
@@ -239,7 +239,7 @@ int main()
     }
     glz::JSONEncodeOptsT<V> eopts;
     eopts.null_term = null_atom();
-    glz::OutBuf out;
+    glz::OutBuf4096 out;
     glz::JSONEncoderT<V> enc(nullptr, eopts, out);
     bool encoded = enc.encode(map);
     std::string got(out.view());

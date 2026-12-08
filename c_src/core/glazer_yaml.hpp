@@ -1499,12 +1499,12 @@ private:
 // characters, and double-quoted (with full escaping) otherwise.
 //-----------------------------------------------------------------------------
 
-template <class B>
+template <class B, class Buf = OutBuf4096>
 struct YAMLEncoderT {
   using Term = typename B::Term;
   using Env  = typename B::Env;
 
-  YAMLEncoderT(Env* env, const YAMLEncodeOptsT<B>& opts, OutBuf& out)
+  YAMLEncoderT(Env* env, const YAMLEncodeOptsT<B>& opts, Buf& out)
     : m_env(env), m_opts(opts), m_out(out), m_err(nullptr), m_err_term(0)
   {}
 
@@ -1525,7 +1525,7 @@ struct YAMLEncoderT {
 private:
   Env*            m_env;
   const YAMLEncodeOptsT<B>& m_opts;
-  OutBuf&               m_out;
+  Buf&               m_out;
   size_t                m_budget = SIZE_MAX;
   bool                  m_over_budget = false;
 
@@ -1838,7 +1838,7 @@ private:
     return true;
   }
 
-  static void push_indent(OutBuf& out, size_t n) {
+  static void push_indent(Buf& out, size_t n) {
     static constexpr char SPACES[] = "                                ";  // 32 spaces
     while (n >= sizeof(SPACES) - 1) { out.push(SPACES, sizeof(SPACES) - 1); n -= sizeof(SPACES) - 1; }
     if (n) out.push(SPACES, n);

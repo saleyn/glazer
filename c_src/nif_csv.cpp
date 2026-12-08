@@ -83,7 +83,7 @@ static ERL_NIF_TERM do_csv_encode(ErlNifEnv* env, int argc, const ERL_NIF_TERM a
     return enif_make_badarg(env);
 
   try {
-    thread_local OutBuf out;
+    thread_local OutBuf4096 out;
     out.clear();
     CSVEncoder enc{env, opts, out};
     enc.set_budget(budget);

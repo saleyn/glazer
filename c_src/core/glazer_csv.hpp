@@ -839,13 +839,13 @@ private:
 // Encoder
 //-----------------------------------------------------------------------------
 
-template <class B>
+template <class B, class Buf = OutBuf4096>
 struct CSVEncoderT {
   using Term  = typename B::Term;
   using Env   = typename B::Env;
   using Bytes = typename B::Bytes;
 
-  CSVEncoderT(typename B::Env* e, const CSVEncodeOptsT<B>& o, OutBuf& out)
+  CSVEncoderT(typename B::Env* e, const CSVEncodeOptsT<B>& o, Buf& out)
     : m_env(e), m_opts(o), m_out(out), m_err(""), m_err_term(B::am_nil()) {}
 
   typename B::Env*   env()       const { return m_env;      }
@@ -918,7 +918,7 @@ struct CSVEncoderT {
 private:
   typename B::Env*           m_env;
   const CSVEncodeOptsT<B>& m_opts;
-  OutBuf&              m_out;
+  Buf&              m_out;
   const char*          m_err;
   typename B::Term         m_err_term;
   size_t               m_budget = SIZE_MAX;

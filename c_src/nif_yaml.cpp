@@ -129,7 +129,7 @@ static ERL_NIF_TERM do_yaml_encode(ErlNifEnv* env, int argc, const ERL_NIF_TERM 
     return enif_make_badarg(env);
 
   try {
-    thread_local OutBuf out;
+    thread_local OutBuf4096 out;
     out.clear();
     YAMLEncoder enc{env, opts, out};
     enc.set_budget(budget);

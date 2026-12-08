@@ -8,16 +8,20 @@
 #include "glazer_utf8.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <array>
 #include <atomic>
+#include <cassert>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <memory>
+#include <new>
 #include <optional>
 #include <source_location>
 #include <string>
 #include <string_view>
+#include <type_traits>
 
 #include "glazer_backend.hpp"
 #if defined(__SSE2__)
@@ -86,23 +90,55 @@ inline T power(T a, size_t b) {
 // containers have only a handful of elements).
 //-----------------------------------------------------------------------------
 
+// Growth and release for the small vectors below. Trivially copyable element types use
+// malloc and realloc, which can extend a heap block in place instead of copying it. Other
+// types use new and delete, and their elements are moved.
+template <typename T>
+inline T* small_vec_grow(T* data, const T* inl, size_t len, size_t nc) {
+  if constexpr (std::is_trivially_copyable_v<T>) {
+    T* nb = data == inl
+          ? static_cast<T*>(malloc(nc * sizeof(T)))
+          : static_cast<T*>(realloc(data, nc * sizeof(T)));
+    if (!nb) throw std::bad_alloc();
+    if (data == inl) std::memcpy(nb, inl, len * sizeof(T));
+    return nb;
+  } else {
+    T* nb = new T[nc];
+    std::move(data, data + len, nb);
+    if (data != inl) delete[] data;
+    return nb;
+  }
+}
+
+template <typename T>
+inline void small_vec_free(T* data, const T* inl) {
+  if (data == inl) return;
+  if constexpr (std::is_trivially_copyable_v<T>)
+    free(data);
+  else
+    delete[] data;
+}
+
 template <size_t N, class B>
 struct SmallTermVec {
-  using Term = typename B::Term;
-  Term  m_inline[N];
-  Term* m_data = m_inline;
-  size_t        m_len  = 0;
-  size_t        m_cap  = N;
+  using  Term   = typename B::Term;
 
-  ~SmallTermVec() { if (m_data != m_inline) delete[] m_data; }
+  Term   m_inline[N];
+  Term*  m_data = m_inline;
+  size_t m_len  = 0;
+  size_t m_cap  = N;
+
+  SmallTermVec() : m_cap(N) {}
+  SmallTermVec(size_t initial_cap) : m_cap(std::max(initial_cap, N)) {
+    if (initial_cap > N)
+      m_data = small_vec_grow(m_data, m_inline, m_len, initial_cap);
+  }
+  ~SmallTermVec() { small_vec_free(m_data, m_inline); }
 
   void push_back(Term v) {
     if (m_len == m_cap) [[unlikely]] {
-      size_t nc = m_cap * 2;
-      Term* nb = new Term[nc];
-      std::move(m_data, m_data + m_len, nb);
-      if (m_data != m_inline) delete[] m_data;
-      m_data = nb; m_cap = nc;
+      m_data = small_vec_grow(m_data, m_inline, m_len, m_cap * 2);
+      m_cap *= 2;
     }
     m_data[m_len++] = std::move(v);
   }
@@ -116,9 +152,9 @@ struct SmallTermVec {
   Term*       end()               { return m_data + m_len; }
 
   Term*       data()        const { return m_data; }
-  size_t              size()        const { return m_len;  }
-  bool                empty()       const { return m_len == 0; }
-  void                set_size(size_t n)  { m_len = n; }
+  size_t      size()        const { return m_len;  }
+  bool        empty()       const { return m_len == 0; }
+  void        set_size(size_t n)  { m_len = n; }
 
   Term  to_erl_list(typename B::Env* env) const {
     return B::make_list_from_array(env, m_data, m_len);
@@ -134,7 +170,7 @@ struct SmallTermVec {
   // with make_map_last_wins.
   template <typename T = SmallTermVec<16, B>>
   Term to_erl_map(typename B::Env* env, const T& keys) const {
-    auto n = std::min(keys.size(), m_len);
+    auto n   = std::min(keys.size(), m_len);
     Term map = B::none();
 
     // ERTS rejects maps with duplicate keys. Fall back to the intended JSON
@@ -158,48 +194,64 @@ struct SmallVec {
   T           m_inline[N];
   T*          m_data = m_inline;
   size_t      m_len  = 0;
-  size_t      m_cap  = N;
+  size_t      m_cap;
 
-  ~SmallVec() { if (m_data != m_inline) delete[] m_data; }
+  SmallVec() : m_cap(N) {}
+  SmallVec(size_t initial_cap) : m_cap(std::max(initial_cap, N)) {
+    if (initial_cap > N)
+      m_data = small_vec_grow(m_data, m_inline, m_len, initial_cap);
+  }
+  ~SmallVec() { small_vec_free(m_data, m_inline); }
 
-  void push_back(const T& v) {
+  // Trivially copyable T up to 16 bytes is passed by value. Other types take
+  // const T&, and non-trivial types also get a T&& overload so an rvalue is
+  // moved. The T&& overload must not coexist with a by-value overload, or
+  // rvalue calls would be ambiguous, which is why non-trivial T uses const T&.
+  static constexpr bool TRIVIAL = std::is_trivially_copyable_v<T>;
+  using DataType = std::conditional_t<TRIVIAL && (sizeof(T) <= 16), T, const T&>;
+
+  void grow_if_full() {
     if (m_len == m_cap) [[unlikely]] {
-      size_t nc = m_cap * 2;
-      T* nb = new T[nc];
-      std::move(m_data, m_data + m_len, nb);
-      if (m_data != m_inline) delete[] m_data;
-      m_data = nb;
-      m_cap = nc;
+      m_data = small_vec_grow(m_data, m_inline, m_len, m_cap * 2);
+      m_cap *= 2;
     }
+  }
+
+  void push_back(DataType v) {
+    grow_if_full();
     m_data[m_len++] = v;
   }
 
-  void push_back(T&& v) {
-    if (m_len == m_cap) [[unlikely]] {
-      size_t nc = m_cap * 2;
-      T* nb = new T[nc];
-      std::move(m_data, m_data + m_len, nb);
-      if (m_data != m_inline) delete[] m_data;
-      m_data = nb;
-      m_cap = nc;
-    }
+  void push_back(T&& v) requires (!TRIVIAL) {
+    grow_if_full();
     m_data[m_len++] = std::move(v);
   }
 
-  const T* begin() const { return m_data; }
-  const T* end()   const { return m_data + m_len; }
-  T*       begin()       { return m_data; }
-  T*       end()         { return m_data + m_len; }
+  void unsafe_push_back(DataType v) {
+    assert(m_len < m_cap);
+    m_data[m_len++] = v;
+  }
 
+  void unsafe_push_back(T&& v) requires (!TRIVIAL) {
+    assert(m_len < m_cap);
+    m_data[m_len++] = std::move(v);
+  }
+
+  const T* begin() const { return m_data;           }
+  const T* end()   const { return m_data + m_len;   }
+  T*       begin()       { return m_data;           }
+  T*       end()         { return m_data + m_len;   }
+
+  T*       data() const { return m_data;            }
   T&       back()       { return m_data[m_len - 1]; }
   const T& back() const { return m_data[m_len - 1]; }
 
   T&       operator[](size_t i)       { return m_data[i]; }
   const T& operator[](size_t i) const { return m_data[i]; }
 
-  size_t size()  const { return m_len; }
-  bool   empty() const { return m_len == 0; }
-  void   clear()       { m_len = 0; }
+  size_t   size()  const { return m_len;      }
+  bool     empty() const { return m_len == 0; }
+  void     clear()       { m_len = 0;         }
 };
 
 //-----------------------------------------------------------------------------
@@ -298,42 +350,48 @@ private:
 // of silently failing (like the original code did). This forces explicit handling
 // of OOM errors in the NIF wrappers.
 //-----------------------------------------------------------------------------
+// Default `Derived` for BasicOutBuf: no derived type, so growth uses the heap.
+struct DefDerivedT {
+  void resize_to(size_t) {}
+};
 
-struct OutBuf {
-  static constexpr size_t INLINE = 4096;
+// CRTP: `Derived` is the most-derived type. Growth calls Derived::resize_to()
+// so a derived buffer can route it to other storage. With the default, the heap
+// path is used directly.
+template <size_t N = 256, class Derived = DefDerivedT>
+struct BasicOutBuf : SmallVec<char, N> {
+  using ParentT = SmallVec<char, N>;
+  Derived* derived() { return static_cast<Derived*>(this); }
+  static_assert(N > 0 && (N & (N - 1)) == 0, "BasicOutBuf: N must be a power of 2");
 
-  char   m_inline[INLINE];
-  char*  m_data;
-  size_t m_len;
-  size_t m_cap;
+  static constexpr size_t INLINE  = N;
+  static constexpr bool   IS_HEAP = std::is_same_v<Derived, DefDerivedT>;
 
-  // Host-owned storage, set by attach(). When m_host_resize is set, every
-  // resize goes through it and the host owns the memory, so it is not freed here.
-  void*  m_host_ctx    = nullptr;
-  char* (*m_host_resize)(void*, size_t) = nullptr;
+  // The base is dependent on N, so its members are brought in explicitly.
+  using SmallVec<char, N>::m_inline;
+  using SmallVec<char, N>::m_data;
+  using SmallVec<char, N>::m_len;
+  using SmallVec<char, N>::m_cap;
 
-  OutBuf() : m_data(m_inline), m_len(0), m_cap(INLINE) {}
-  ~OutBuf() { if (!m_host_resize && m_data != m_inline) free(m_data); }
+  BasicOutBuf()           : ParentT()    {}
+  BasicOutBuf(size_t cap) : ParentT(cap) {}
 
-  // Writes into host memory of `cap` bytes, such as an ErlNifBinary. `resize`
-  // returns the new data pointer for a capacity, or nullptr on failure.
-  void attach(char* data, size_t cap, void* ctx,
-              char* (*resize)(void*, size_t)) noexcept {
-    m_data = data;
-    m_cap = cap;
-    m_len = 0;
-    m_host_ctx = ctx;
-    m_host_resize = resize;
+  // The base destructor frees m_data when it is not m_inline. Free it here
+  // first, then reset m_data so the base destructor has nothing to free.
+  ~BasicOutBuf() {
+    small_vec_free(m_data, m_inline);
+    m_data = m_inline;
   }
 
   void clear() noexcept { m_len = 0; }
 
   void reserve(size_t need) {
     if (need <= m_cap) [[likely]] return;
-    size_t nc = m_cap;
-    if (nc < 256) nc = 256;
-    while (nc < need) nc *= 2;
-    resize_to(nc);
+    // Smallest base << k >= need, where base is m_cap with a 256 floor.
+    size_t base = std::max<size_t>(m_cap, 256);
+    size_t q = (need + base - 1) / base;      // ceil(need / base), >= 1
+    size_t k = std::bit_width(q - 1);
+    set_capacity(base << k);
   }
 
   void ensure(size_t need) {
@@ -343,20 +401,22 @@ struct OutBuf {
 
   // Out of line, so the in-capacity check in ensure() inlines at every call site.
   [[gnu::noinline]] void grow(size_t total) {
-    size_t nc = m_cap * 2;
-    while (nc < total) nc *= 2;
-    resize_to(nc);
+    // Smallest k >= 1 with m_cap << k >= total.
+    size_t q = (total + m_cap - 1) / m_cap;          // ceil(total / m_cap)
+    size_t k = std::max<size_t>(1, std::bit_width(q - 1));
+    set_capacity(m_cap << k);
   }
 
-  // Moves the first m_len bytes into a block of `nc` bytes.
-  void resize_to(size_t nc) {
-    if (m_host_resize) [[unlikely]] {
-      char* p = m_host_resize(m_host_ctx, nc);
-      if (!p) [[unlikely]] throw OutOfMemory();
-      m_data = p;
-      m_cap = nc;
-      return;
-    }
+  // Sets the capacity to `nc`, keeping the first m_len bytes. Only called on growth.
+  void set_capacity(size_t nc) {
+    if constexpr (IS_HEAP)
+      heap_resize_to(nc);
+    else
+      derived()->resize_to(nc);
+  }
+
+  // Moves the first m_len bytes into a heap block of `nc` bytes.
+  void heap_resize_to(size_t nc) {
     if (m_data == m_inline) [[unlikely]] {
       auto nb = static_cast<char*>(malloc(nc));
       if (!nb) [[unlikely]] throw OutOfMemory();
@@ -381,9 +441,9 @@ struct OutBuf {
     *dst++ = '"';
     if (n != 0) [[likely]]
       memcpy(dst, sv.data(), n);
-    dst += n;
+    dst   += n;
     *dst++ = '"';
-    m_len = static_cast<size_t>(dst - m_data);
+    m_len  = static_cast<size_t>(dst - m_data);
   }
 
   // Use functions below with caution: they do not check capacity and may
@@ -399,6 +459,54 @@ struct OutBuf {
   std::string_view view() const              { return {m_data, m_len}; }
 
   operator std::string_view() const          { return view(); }
+};
+
+using OutBuf64   = BasicOutBuf<64>;
+using OutBuf256  = BasicOutBuf<256>;
+using OutBuf1024 = BasicOutBuf<1024>;
+using OutBuf4096 = BasicOutBuf<4096>;
+
+//-----------------------------------------------------------------------------
+// OutBuf whose storage is owned by the host, such as an ErlNifBinary.
+//
+// attach() points the buffer at host memory. Every resize then goes through
+// `resize`, and the host owns the memory, so it is not freed here. Without
+// attach(), the buffer behaves as a plain OutBuf.
+//-----------------------------------------------------------------------------
+
+struct HostedOutBuf : BasicOutBuf<4096, HostedOutBuf> {
+  using ParentT = BasicOutBuf<4096, HostedOutBuf>;
+
+  void*  m_host_ctx    = nullptr;
+  char* (*m_host_resize)(void*, size_t) = nullptr;
+
+  // Writes into host memory of `cap` bytes. `resize` returns the new data
+  // pointer for a capacity, or nullptr on failure.
+  void attach(char* data, size_t cap, void* ctx,
+              char* (*resize)(void*, size_t)) noexcept {
+    m_data        = data;
+    m_cap         = cap;
+    m_len         = 0;
+    m_host_ctx    = ctx;
+    m_host_resize = resize;
+  }
+
+  HostedOutBuf()           : ParentT()    {}
+  HostedOutBuf(size_t cap) : ParentT(cap) {}
+
+  // Host memory is not freed here. Reset m_data so the OutBuf destructor
+  // does not free it.
+  ~HostedOutBuf() {
+    if (m_host_resize) m_data = m_inline;
+  }
+
+  void resize_to(size_t nc) {
+    if (!m_host_resize) [[unlikely]] return heap_resize_to(nc);
+    char* p = m_host_resize(m_host_ctx, nc);
+    if (!p) [[unlikely]] throw OutOfMemory();
+    m_data = p;
+    m_cap = nc;
+  }
 };
 
 //-----------------------------------------------------------------------------
@@ -617,7 +725,8 @@ inline void write_uescape(char* dst, uint32_t cu)
 
 // Emit a single Unicode code point as a \uXXXX escape (or a surrogate pair
 // for code points beyond the BMP).
-inline void push_uescape(OutBuf& out, uint32_t cp)
+template <class Buf>
+inline void push_uescape(Buf& out, uint32_t cp)
 {
   char esc[6];
   if (cp <= 0xFFFF) {
