@@ -2,8 +2,8 @@
   "corpus": [
     {"id": "small",    "file": "corpus/small.json",    "schema": "corpus/schemas/small.schema.json"},
     {"id": "twitter",  "file": "corpus/twitter.json",  "schema": "corpus/schemas/twitter.schema.json"},
-    {"id": "twitter2", "file": "corpus/twitter2.json", "schema": null},
+    {"id": "twitter2", "file": "corpus/twitter2.json", "schema": "corpus/schemas/twitter.schema.json"},
     {"id": "openrtb",  "file": "corpus/openrtb.json",  "schema": "corpus/schemas/openrtb.schema.json"},
-    {"id": "esad",     "file": "corpus/esad.json",     "schema": null}
+    {"id": "esad",     "file": "corpus/esad.json",     "schema": "corpus/schemas/openrtb.schema.json"}
   ]
 }

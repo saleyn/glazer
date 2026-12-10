@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <cstring>
 #include <algorithm>
+#include <bit>
 #include <cmath>
 
 #include "glazer_backend.hpp"
@@ -483,12 +484,57 @@ struct BigNum {
     return 0;
   }
 
-  // |a| mod d, for d > 0
+  // (r * 2^32 + x) mod d, for r < d and d >= 2^32. Knuth's algorithm D in
+  // base 2^32 with a normalized divisor: one quotient digit per call, using
+  // 64-bit arithmetic only, so no 128-bit division helper is needed.
+  static uint64_t rem96(uint64_t r, uint32_t x, uint64_t d) {
+    const uint64_t mask = 0xFFFFFFFFu;
+    const int      s    = std::countl_zero(d);
+    const uint64_t dn   = d << s;   // normalized: top bit set
+    const uint64_t v1   = dn >> 32, v0 = dn & mask;
+    const uint64_t rn   = r << s;   // below dn, so it fits 64 bits
+    const uint64_t xs   = uint64_t(x) << s;
+    const uint64_t lo   = ((rn & mask) << 32) + xs;
+    const uint64_t u2   = (rn >> 32) + (lo < xs ? 1 : 0);
+    const uint64_t u1   = lo >> 32, u0 = lo & mask;
+
+    // Estimate the quotient digit. The test after it leaves the estimate
+    // exact, or one too large, which is corrected below.
+    const uint64_t top  = (u2 << 32) | u1;
+    uint64_t       qhat = top / v1;
+    uint64_t       rhat = top % v1;
+    if (qhat > mask) {
+      qhat = mask;
+      rhat = top - qhat * v1;
+    }
+    while (rhat <= mask && qhat * v0 > ((rhat << 32) | u0)) {
+      --qhat;
+      rhat += v1;
+    }
+
+    // qhat * dn is 96 bits, phi:plo. Subtract it from u2:lo.
+    const uint64_t p0  = qhat * v0, p1 = qhat * v1;
+    const uint64_t plo = (p1 << 32) + p0;
+    const uint64_t phi = (p1 >> 32) + (plo < p0 ? 1 : 0);
+    const int64_t  hi  = int64_t(u2) - int64_t(phi) - (lo < plo ? 1 : 0);
+    uint64_t res = lo - plo;
+    if (hi < 0)   // qhat was one too large: add dn back
+      res += dn;
+    return res >> s;
+  }
+
+  // |a| mod d, for d > 0. A divisor up to 2^32 keeps the running remainder in
+  // 64 bits, so each limb is one 64-bit division. A larger divisor uses rem96.
   static uint64_t mod_u64(const BigNum& a, uint64_t d) {
-    unsigned __int128 rem = 0;
+    uint64_t rem = 0;
+    if (d <= 0xFFFFFFFFu) {
+      for (size_t i = a.m_mag.size(); i-- > 0;)
+        rem = ((rem << 32) | a.m_mag[i]) % d;
+      return rem;
+    }
     for (size_t i = a.m_mag.size(); i-- > 0;)
-      rem = ((rem << 32) | a.m_mag[i]) % d;
-    return static_cast<uint64_t>(rem);
+      rem = rem96(rem, a.m_mag[i], d);
+    return rem;
   }
 
   // |a| mod |d|, for a non-zero d, by shift and subtract

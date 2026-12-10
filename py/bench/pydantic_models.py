@@ -219,5 +219,7 @@ class OpenRtb(TypedDict, total=False):
 ADAPTERS = {
     "small": TypeAdapter(SmallList),
     "twitter": TypeAdapter(Twitter),
+    "twitter2": TypeAdapter(Twitter),
     "openrtb": TypeAdapter(OpenRtb),
+    "esad": TypeAdapter(OpenRtb),
 }

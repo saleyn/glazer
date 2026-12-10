@@ -11,6 +11,11 @@
 #                         the first run fetches the suite at JSTS_COMMIT (needs network access)
 #   make pgo              profile-guided build: instrument, run bench/pgo_train.py, rebuild
 #   make package          sync the headers, then build the sdist and wheel in dist/ (cleared first)
+#   make sync-version     set the version in pyproject.toml from src/glazer.app.src
+#   make sync             copy glazer's c_src/ into glazer-src/ (for the source distribution)
+#   make dist             build the sdist and wheel in dist/ (without clearing dist/)
+#   make charts           write the SVG charts of the latest benchmark results
+#   make help             print this list
 #   make clean            remove build/ and the module in OUT_DIR
 #
 # Variables:
@@ -29,7 +34,7 @@ PGO        ?= 0
 FORMAT     ?= markdown
 UNIT       ?= mbs
 
-NB_DIR  := $(shell $(PYTHON) -c "import nanobind,os;print(os.path.dirname(nanobind.__file__))")
+NB_DIR  := $(shell $(PYTHON) -c "import nanobind,os;print(os.path.dirname(nanobind.__file__))" 2>/dev/null)
 PY_INC  := $(shell $(PYTHON) -c "import sysconfig;print(sysconfig.get_paths()['include'])")
 PY_EXT  := $(shell $(PYTHON) -c "import sysconfig;print(sysconfig.get_config_var('EXT_SUFFIX'))")
 
@@ -65,9 +70,13 @@ GLAZER_FILES := $(shell find $(GLAZER_SRC)/core -type f 2>/dev/null)
 OPT_STAMP    := $(BUILD)/.opt-pgo$(PGO)
 NB_INC       := -I$(NB_DIR)/include -I$(NB_DIR)/ext/robin_map/include -I$(PY_INC)
 
-.PHONY: all setup sync dist package test test-jsts bench charts verify pgo clean
+.PHONY: all help setup sync sync-version dist package test test-jsts bench charts verify pgo clean
 
 all: $(OUT_DIR)/glazer_py$(PY_EXT)
+
+# Prints the usage comment at the top of this file.
+help:
+	@awk '/^#/ { sub(/^# ?/, ""); print; next } { exit }' $(firstword $(MAKEFILE_LIST))
 
 setup:
 	cd "$(CURDIR)" && uv venv -q .venv && uv pip install -q -p .venv \
@@ -80,6 +89,16 @@ sync:
 	rm -rf glazer-src
 	mkdir -p glazer-src
 	cd "$(GLAZER_SRC)" && tar cf - --exclude=tools --exclude='sonic*' . | (cd "$(CURDIR)/glazer-src" && tar xf -)
+
+# Sets the package version in pyproject.toml to the application version in APP_SRC
+# (glazer.app.src's vsn), so the Python package and the Erlang package share one version.
+APP_SRC ?= ../src/glazer.app.src
+
+sync-version:
+	@VSN=$$(awk -F'"' '/\{vsn,/{print $$2; exit}' $(APP_SRC)); \
+	sed -E -i.bak "s/^version = \".*\"/version = \"$$VSN\"/" pyproject.toml && rm pyproject.toml.bak; \
+	echo "Erlang (glazer.app.src): $$VSN"; \
+	echo "Python (pyproject.toml): $$(sed -nE 's/^version = \"(.*)\"/\1/p' pyproject.toml)"
 
 # Source distribution and wheel, in dist/. Needs uv and network access for the build backend.
 dist: sync
@@ -136,8 +155,9 @@ $(OPT_STAMP): | $(BUILD)
 	rm -f $(BUILD)/.opt-pgo*
 	touch $@
 
+# nanobind's own source: its trampoline.cpp type-puns a pointer, which -Wall reports.
 $(BUILD)/nb_combined.o: $(NB_DIR)/src/nb_combined.cpp | $(BUILD)
-	$(CXX) $(CXXFLAGS) $(NB_INC) -c $< -o $@
+	$(CXX) $(CXXFLAGS) -Wno-strict-aliasing $(NB_INC) -c $< -o $@
 
 $(BUILD)/glazer_native.o: glazer_native.cpp $(wildcard *.hpp) $(GLAZER_FILES) $(OPT_STAMP) | $(BUILD)
 	$(CXX) $(CXXFLAGS) $(NB_INC) -c $< -o $@

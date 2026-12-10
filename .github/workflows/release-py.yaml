@@ -129,7 +129,7 @@ jobs:
         # toolchain: the compiler family and major version; cxx_compiler: its C++ driver,
         # which CMake uses (CMAKE_CXX_COMPILER). Linux builds use GNU 14 from gcc-toolset,
         # installed by CIBW_BEFORE_ALL_LINUX; macOS builds use LLVM 20 from Homebrew; Windows
-        # builds use LLVM 20 from Chocolatey.
+        # builds use LLVM 22 from Chocolatey (the MSVC STL needs Clang 22 or newer).
         platform:
           - { name: linux-x86_64,  runner: ubuntu-latest,    archs: x86_64,  cxx: 23,
               toolchain: gnu-14,  cxx_compiler: /opt/rh/gcc-toolset-14/root/usr/bin/g++ }
@@ -145,7 +145,7 @@ jobs:
           # The path has no spaces (8.3 short name), so it survives the space-separated
           # CIBW_CONFIG_SETTINGS list.
           - { name: windows-x86_64, runner: windows-latest,  archs: AMD64,   cxx: 23,
-              toolchain: llvm-20, cxx_compiler: C:/PROGRA~1/LLVM/bin/clang++.exe,
+              toolchain: llvm-22, cxx_compiler: C:/PROGRA~1/LLVM/bin/clang++.exe,
               bin_dir: C:/PROGRA~1/LLVM/bin }
     steps:
       - uses: actions/checkout@v4
@@ -160,6 +160,8 @@ jobs:
         uses: pypa/cibuildwheel@v4.4.0
         env:
           CIBW_BUILD: "cp314-*"
+          # The musllinux images have no yum; build the manylinux wheels only.
+          CIBW_SKIP: "*musllinux*"
           CIBW_ARCHS: ${{ matrix.platform.archs }}
           # Installs the compiler named by the matrix, on the build host or in the manylinux image.
           CIBW_BEFORE_ALL_LINUX: "yum install -y gcc-toolset-14-gcc-c++"
@@ -171,11 +173,12 @@ jobs:
           # Puts the LLVM 20 bin/ directory first on PATH in the macOS build, so clang++ and the
           # build use it, as the Linux entries do for GCC.
           CIBW_ENVIRONMENT_MACOS: 'PATH="${{ matrix.platform.bin_dir }}:$PATH"'
-          # Installs LLVM 20 on the Windows runner; the path is the install location.
-          CIBW_BEFORE_ALL_WINDOWS: "choco install llvm --version 20.1.8 -y"
+          # Installs LLVM 22 on the Windows runner; the path is the install location.
+          CIBW_BEFORE_ALL_WINDOWS: "choco install llvm --version 22.1.8 -y"
           # v4 bundles Windows DLLs with delvewheel by default; keep the v3 behavior (no repair).
           CIBW_REPAIR_WHEEL_COMMAND_WINDOWS: ""
-          CIBW_ENVIRONMENT_WINDOWS: 'PATH="${{ matrix.platform.bin_dir }};$PATH"'
+          # Ninja makes the CMAKE_CXX_COMPILER (clang++) setting take effect; the Visual Studio generator uses cl.exe.
+          CIBW_ENVIRONMENT_WINDOWS: 'PATH="${{ matrix.platform.bin_dir }};$PATH" CMAKE_GENERATOR=Ninja'
           CIBW_BEFORE_ALL_MACOS: "brew install llvm@20"
           CIBW_CONFIG_SETTINGS: >-
             cmake.define.GLAZER_CXX_STANDARD=${{ matrix.platform.cxx }}
