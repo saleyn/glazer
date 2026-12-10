@@ -45,91 +45,85 @@
 <text x="190.0" y="66.0" text-anchor="middle" font-size="13" font-weight="bold" class="fg">JSON decode — 1.3K</text>
 <line x1="50.0" y1="148.0" x2="370.0" y2="148.0" class="grid" stroke-width="1"/>
 <text x="44.0" y="151.0" text-anchor="end" font-size="9" class="muted">0</text>
-<line x1="50.0" y1="128.0" x2="370.0" y2="128.0" class="grid" stroke-width="1"/>
-<text x="44.0" y="131.0" text-anchor="end" font-size="9" class="muted">2</text>
-<line x1="50.0" y1="108.0" x2="370.0" y2="108.0" class="grid" stroke-width="1"/>
-<text x="44.0" y="111.0" text-anchor="end" font-size="9" class="muted">4</text>
-<line x1="50.0" y1="88.0" x2="370.0" y2="88.0" class="grid" stroke-width="1"/>
-<text x="44.0" y="91.0" text-anchor="end" font-size="9" class="muted">6</text>
+<line x1="50.0" y1="121.3" x2="370.0" y2="121.3" class="grid" stroke-width="1"/>
+<text x="44.0" y="124.3" text-anchor="end" font-size="9" class="muted">2</text>
+<line x1="50.0" y1="94.7" x2="370.0" y2="94.7" class="grid" stroke-width="1"/>
+<text x="44.0" y="97.7" text-anchor="end" font-size="9" class="muted">4</text>
 <line x1="50.0" y1="68.0" x2="370.0" y2="68.0" class="grid" stroke-width="1"/>
-<text x="44.0" y="71.0" text-anchor="end" font-size="9" class="muted">8</text>
-<rect x="56.0" y="129.0" width="38.9" height="19.0" class="bar-glazer"><title>glazer: 1.9 (decode)</title></rect>
-<text x="75.4" y="126.0" text-anchor="middle" font-size="8" class="muted">1.9</text>
+<text x="44.0" y="71.0" text-anchor="end" font-size="9" class="muted">6</text>
+<rect x="56.0" y="129.3" width="38.9" height="18.7" class="bar-glazer"><title>glazer: 1.4 (decode)</title></rect>
+<text x="75.4" y="126.3" text-anchor="middle" font-size="8" class="muted">1.4</text>
 <text x="75.4" y="158.0" text-anchor="end" font-size="9" class="fg" font-weight="bold" transform="rotate(-15 75.4,158.0)">glazer</text>
-<rect x="100.9" y="128.0" width="38.9" height="20.0" class="bar-1"><title>torque: 2 (decode)</title></rect>
-<text x="120.3" y="125.0" text-anchor="middle" font-size="8" class="muted">2</text>
+<rect x="100.9" y="128.0" width="38.9" height="20.0" class="bar-1"><title>torque: 1.5 (decode)</title></rect>
+<text x="120.3" y="125.0" text-anchor="middle" font-size="8" class="muted">1.5</text>
 <text x="120.3" y="158.0" text-anchor="end" font-size="9" class="fg" transform="rotate(-15 120.3,158.0)">torque</text>
-<rect x="145.7" y="114.0" width="38.9" height="34.0" class="bar-2"><title>jiffy: 3.4 (decode)</title></rect>
-<text x="165.1" y="111.0" text-anchor="middle" font-size="8" class="muted">3.4</text>
+<rect x="145.7" y="114.7" width="38.9" height="33.3" class="bar-2"><title>jiffy: 2.5 (decode)</title></rect>
+<text x="165.1" y="111.7" text-anchor="middle" font-size="8" class="muted">2.5</text>
 <text x="165.1" y="158.0" text-anchor="end" font-size="9" class="fg" transform="rotate(-15 165.1,158.0)">jiffy</text>
-<rect x="190.6" y="103.0" width="38.9" height="45.0" class="bar-3"><title>json: 4.5 (decode)</title></rect>
-<text x="210.0" y="100.0" text-anchor="middle" font-size="8" class="muted">4.5</text>
+<rect x="190.6" y="105.3" width="38.9" height="42.7" class="bar-3"><title>json: 3.2 (decode)</title></rect>
+<text x="210.0" y="102.3" text-anchor="middle" font-size="8" class="muted">3.2</text>
 <text x="210.0" y="158.0" text-anchor="end" font-size="9" class="fg" transform="rotate(-15 210.0,158.0)">json</text>
-<rect x="235.4" y="98.0" width="38.9" height="50.0" class="bar-4"><title>euneus: 5 (decode)</title></rect>
-<text x="254.9" y="95.0" text-anchor="middle" font-size="8" class="muted">5</text>
+<rect x="235.4" y="100.0" width="38.9" height="48.0" class="bar-4"><title>euneus: 3.6 (decode)</title></rect>
+<text x="254.9" y="97.0" text-anchor="middle" font-size="8" class="muted">3.6</text>
 <text x="254.9" y="158.0" text-anchor="end" font-size="9" class="fg" transform="rotate(-15 254.9,158.0)">euneus</text>
-<rect x="280.3" y="81.0" width="38.9" height="67.0" class="bar-5"><title>thoas: 6.7 (decode)</title></rect>
-<text x="299.7" y="78.0" text-anchor="middle" font-size="8" class="muted">6.7</text>
+<rect x="280.3" y="85.3" width="38.9" height="62.7" class="bar-5"><title>thoas: 4.7 (decode)</title></rect>
+<text x="299.7" y="82.3" text-anchor="middle" font-size="8" class="muted">4.7</text>
 <text x="299.7" y="158.0" text-anchor="end" font-size="9" class="fg" transform="rotate(-15 299.7,158.0)">thoas</text>
-<rect x="325.1" y="81.0" width="38.9" height="67.0" class="bar-6"><title>jason: 6.7 (decode)</title></rect>
-<text x="344.6" y="78.0" text-anchor="middle" font-size="8" class="muted">6.7</text>
+<rect x="325.1" y="81.3" width="38.9" height="66.7" class="bar-6"><title>jason: 5 (decode)</title></rect>
+<text x="344.6" y="78.3" text-anchor="middle" font-size="8" class="muted">5</text>
 <text x="344.6" y="158.0" text-anchor="end" font-size="9" class="fg" transform="rotate(-15 344.6,158.0)">jason</text>
 <line x1="50.0" y1="148.0" x2="370.0" y2="148.0" class="axis" stroke-width="1"/>
 <text x="570.0" y="66.0" text-anchor="middle" font-size="13" font-weight="bold" class="fg">JSON encode — 1.3K</text>
 <line x1="430.0" y1="148.0" x2="750.0" y2="148.0" class="grid" stroke-width="1"/>
 <text x="424.0" y="151.0" text-anchor="end" font-size="9" class="muted">0</text>
-<line x1="430.0" y1="128.0" x2="750.0" y2="128.0" class="grid" stroke-width="1"/>
-<text x="424.0" y="131.0" text-anchor="end" font-size="9" class="muted">2</text>
-<line x1="430.0" y1="108.0" x2="750.0" y2="108.0" class="grid" stroke-width="1"/>
-<text x="424.0" y="111.0" text-anchor="end" font-size="9" class="muted">4</text>
-<line x1="430.0" y1="88.0" x2="750.0" y2="88.0" class="grid" stroke-width="1"/>
-<text x="424.0" y="91.0" text-anchor="end" font-size="9" class="muted">6</text>
+<line x1="430.0" y1="121.3" x2="750.0" y2="121.3" class="grid" stroke-width="1"/>
+<text x="424.0" y="124.3" text-anchor="end" font-size="9" class="muted">2</text>
+<line x1="430.0" y1="94.7" x2="750.0" y2="94.7" class="grid" stroke-width="1"/>
+<text x="424.0" y="97.7" text-anchor="end" font-size="9" class="muted">4</text>
 <line x1="430.0" y1="68.0" x2="750.0" y2="68.0" class="grid" stroke-width="1"/>
-<text x="424.0" y="71.0" text-anchor="end" font-size="9" class="muted">8</text>
-<rect x="436.0" y="136.0" width="38.9" height="12.0" class="bar-glazer"><title>glazer: 1.2 (encode)</title></rect>
-<text x="455.4" y="133.0" text-anchor="middle" font-size="8" class="muted">1.2</text>
+<text x="424.0" y="71.0" text-anchor="end" font-size="9" class="muted">6</text>
+<rect x="436.0" y="137.3" width="38.9" height="10.7" class="bar-glazer"><title>glazer: 0.8 (encode)</title></rect>
+<text x="455.4" y="134.3" text-anchor="middle" font-size="8" class="muted">0.8</text>
 <text x="455.4" y="158.0" text-anchor="end" font-size="9" class="fg" font-weight="bold" transform="rotate(-15 455.4,158.0)">glazer</text>
-<rect x="480.9" y="135.0" width="38.9" height="13.0" class="bar-1"><title>torque: 1.3 (encode)</title></rect>
-<text x="500.3" y="132.0" text-anchor="middle" font-size="8" class="muted">1.3</text>
+<rect x="480.9" y="136.0" width="38.9" height="12.0" class="bar-1"><title>torque: 0.9 (encode)</title></rect>
+<text x="500.3" y="133.0" text-anchor="middle" font-size="8" class="muted">0.9</text>
 <text x="500.3" y="158.0" text-anchor="end" font-size="9" class="fg" transform="rotate(-15 500.3,158.0)">torque</text>
-<rect x="525.7" y="120.0" width="38.9" height="28.0" class="bar-2"><title>jiffy: 2.8 (encode)</title></rect>
-<text x="545.1" y="117.0" text-anchor="middle" font-size="8" class="muted">2.8</text>
+<rect x="525.7" y="124.0" width="38.9" height="24.0" class="bar-2"><title>jiffy: 1.8 (encode)</title></rect>
+<text x="545.1" y="121.0" text-anchor="middle" font-size="8" class="muted">1.8</text>
 <text x="545.1" y="158.0" text-anchor="end" font-size="9" class="fg" transform="rotate(-15 545.1,158.0)">jiffy</text>
-<rect x="570.6" y="99.0" width="38.9" height="49.0" class="bar-3"><title>json: 4.9 (encode)</title></rect>
-<text x="590.0" y="96.0" text-anchor="middle" font-size="8" class="muted">4.9</text>
+<rect x="570.6" y="104.0" width="38.9" height="44.0" class="bar-3"><title>json: 3.3 (encode)</title></rect>
+<text x="590.0" y="101.0" text-anchor="middle" font-size="8" class="muted">3.3</text>
 <text x="590.0" y="158.0" text-anchor="end" font-size="9" class="fg" transform="rotate(-15 590.0,158.0)">json</text>
-<rect x="615.4" y="95.0" width="38.9" height="53.0" class="bar-4"><title>euneus: 5.3 (encode)</title></rect>
-<text x="634.9" y="92.0" text-anchor="middle" font-size="8" class="muted">5.3</text>
+<rect x="615.4" y="97.3" width="38.9" height="50.7" class="bar-4"><title>euneus: 3.8 (encode)</title></rect>
+<text x="634.9" y="94.3" text-anchor="middle" font-size="8" class="muted">3.8</text>
 <text x="634.9" y="158.0" text-anchor="end" font-size="9" class="fg" transform="rotate(-15 634.9,158.0)">euneus</text>
-<rect x="660.3" y="71.0" width="38.9" height="77.0" class="bar-5"><title>thoas: 7.7 (encode)</title></rect>
-<text x="679.7" y="68.0" text-anchor="middle" font-size="8" class="muted">7.7</text>
-<text x="679.7" y="158.0" text-anchor="end" font-size="9" class="fg" transform="rotate(-15 679.7,158.0)">thoas</text>
-<rect x="705.1" y="71.0" width="38.9" height="77.0" class="bar-6"><title>jason: 7.7 (encode)</title></rect>
-<text x="724.6" y="68.0" text-anchor="middle" font-size="8" class="muted">7.7</text>
-<text x="724.6" y="158.0" text-anchor="end" font-size="9" class="fg" transform="rotate(-15 724.6,158.0)">jason</text>
+<rect x="660.3" y="76.0" width="38.9" height="72.0" class="bar-5"><title>jason: 5.4 (encode)</title></rect>
+<text x="679.7" y="73.0" text-anchor="middle" font-size="8" class="muted">5.4</text>
+<text x="679.7" y="158.0" text-anchor="end" font-size="9" class="fg" transform="rotate(-15 679.7,158.0)">jason</text>
+<rect x="705.1" y="74.7" width="38.9" height="73.3" class="bar-6"><title>thoas: 5.5 (encode)</title></rect>
+<text x="724.6" y="71.7" text-anchor="middle" font-size="8" class="muted">5.5</text>
+<text x="724.6" y="158.0" text-anchor="end" font-size="9" class="fg" transform="rotate(-15 724.6,158.0)">thoas</text>
 <line x1="430.0" y1="148.0" x2="750.0" y2="148.0" class="axis" stroke-width="1"/>
 <text x="190.0" y="204.0" text-anchor="middle" font-size="13" font-weight="bold" class="fg">YAML decode — 1.3K</text>
 <line x1="50.0" y1="286.0" x2="370.0" y2="286.0" class="grid" stroke-width="1"/>
 <text x="44.0" y="289.0" text-anchor="end" font-size="9" class="muted">0</text>
-<line x1="50.0" y1="266.0" x2="370.0" y2="266.0" class="grid" stroke-width="1"/>
-<text x="44.0" y="269.0" text-anchor="end" font-size="9" class="muted">200</text>
-<line x1="50.0" y1="246.0" x2="370.0" y2="246.0" class="grid" stroke-width="1"/>
-<text x="44.0" y="249.0" text-anchor="end" font-size="9" class="muted">400</text>
-<line x1="50.0" y1="226.0" x2="370.0" y2="226.0" class="grid" stroke-width="1"/>
-<text x="44.0" y="229.0" text-anchor="end" font-size="9" class="muted">600</text>
+<line x1="50.0" y1="259.3" x2="370.0" y2="259.3" class="grid" stroke-width="1"/>
+<text x="44.0" y="262.3" text-anchor="end" font-size="9" class="muted">200</text>
+<line x1="50.0" y1="232.7" x2="370.0" y2="232.7" class="grid" stroke-width="1"/>
+<text x="44.0" y="235.7" text-anchor="end" font-size="9" class="muted">400</text>
 <line x1="50.0" y1="206.0" x2="370.0" y2="206.0" class="grid" stroke-width="1"/>
-<text x="44.0" y="209.0" text-anchor="end" font-size="9" class="muted">800</text>
-<rect x="56.0" y="285.3" width="56.8" height="0.7" class="bar-glazer"><title>glazer: 6.9 (decode)</title></rect>
-<text x="84.4" y="282.3" text-anchor="middle" font-size="8" class="muted">6.9</text>
+<text x="44.0" y="209.0" text-anchor="end" font-size="9" class="muted">600</text>
+<rect x="56.0" y="285.4" width="56.8" height="0.6" class="bar-glazer"><title>glazer: 4.8 (decode)</title></rect>
+<text x="84.4" y="282.4" text-anchor="middle" font-size="8" class="muted">4.8</text>
 <text x="84.4" y="296.0" text-anchor="end" font-size="9" class="fg" font-weight="bold" transform="rotate(-15 84.4,296.0)">glazer</text>
-<rect x="118.8" y="282.9" width="56.8" height="3.1" class="bar-1"><title>yaml_rustler: 31.1 (decode)</title></rect>
-<text x="147.2" y="279.9" text-anchor="middle" font-size="8" class="muted">31.1</text>
+<rect x="118.8" y="282.9" width="56.8" height="3.1" class="bar-1"><title>yaml_rustler: 23.5 (decode)</title></rect>
+<text x="147.2" y="279.9" text-anchor="middle" font-size="8" class="muted">23.5</text>
 <text x="147.2" y="296.0" text-anchor="end" font-size="9" class="fg" transform="rotate(-15 147.2,296.0)">yaml_rustler</text>
-<rect x="181.6" y="281.6" width="56.8" height="4.4" class="bar-2"><title>fast_yaml: 43.6 (decode)</title></rect>
-<text x="210.0" y="278.6" text-anchor="middle" font-size="8" class="muted">43.6</text>
+<rect x="181.6" y="281.7" width="56.8" height="4.3" class="bar-2"><title>fast_yaml: 32.3 (decode)</title></rect>
+<text x="210.0" y="278.7" text-anchor="middle" font-size="8" class="muted">32.3</text>
 <text x="210.0" y="296.0" text-anchor="end" font-size="9" class="fg" transform="rotate(-15 210.0,296.0)">fast_yaml</text>
-<rect x="244.4" y="225.0" width="56.8" height="61.0" class="bar-3"><title>yamerl: 610 (decode)</title></rect>
-<text x="272.8" y="222.0" text-anchor="middle" font-size="8" class="muted">610</text>
+<rect x="244.4" y="228.0" width="56.8" height="58.0" class="bar-3"><title>yamerl: 435.3 (decode)</title></rect>
+<text x="272.8" y="225.0" text-anchor="middle" font-size="8" class="muted">435.3</text>
 <text x="272.8" y="296.0" text-anchor="end" font-size="9" class="fg" transform="rotate(-15 272.8,296.0)">yamerl</text>
 <text x="335.6" y="282.0" text-anchor="middle" font-size="8" class="faint">N/A</text>
 <text x="335.6" y="296.0" text-anchor="end" font-size="9" class="fg" transform="rotate(-15 335.6,296.0)">ymlr</text>
@@ -137,21 +131,23 @@
 <text x="570.0" y="204.0" text-anchor="middle" font-size="13" font-weight="bold" class="fg">YAML encode — 1.3K</text>
 <line x1="430.0" y1="286.0" x2="750.0" y2="286.0" class="grid" stroke-width="1"/>
 <text x="424.0" y="289.0" text-anchor="end" font-size="9" class="muted">0</text>
-<line x1="430.0" y1="259.3" x2="750.0" y2="259.3" class="grid" stroke-width="1"/>
-<text x="424.0" y="262.3" text-anchor="end" font-size="9" class="muted">10</text>
-<line x1="430.0" y1="232.7" x2="750.0" y2="232.7" class="grid" stroke-width="1"/>
-<text x="424.0" y="235.7" text-anchor="end" font-size="9" class="muted">20</text>
+<line x1="430.0" y1="266.0" x2="750.0" y2="266.0" class="grid" stroke-width="1"/>
+<text x="424.0" y="269.0" text-anchor="end" font-size="9" class="muted">5</text>
+<line x1="430.0" y1="246.0" x2="750.0" y2="246.0" class="grid" stroke-width="1"/>
+<text x="424.0" y="249.0" text-anchor="end" font-size="9" class="muted">10</text>
+<line x1="430.0" y1="226.0" x2="750.0" y2="226.0" class="grid" stroke-width="1"/>
+<text x="424.0" y="229.0" text-anchor="end" font-size="9" class="muted">15</text>
 <line x1="430.0" y1="206.0" x2="750.0" y2="206.0" class="grid" stroke-width="1"/>
-<text x="424.0" y="209.0" text-anchor="end" font-size="9" class="muted">30</text>
-<rect x="436.0" y="277.5" width="56.8" height="8.5" class="bar-glazer"><title>glazer: 3.2 (encode)</title></rect>
-<text x="464.4" y="274.5" text-anchor="middle" font-size="8" class="muted">3.2</text>
+<text x="424.0" y="209.0" text-anchor="end" font-size="9" class="muted">20</text>
+<rect x="436.0" y="276.0" width="56.8" height="10.0" class="bar-glazer"><title>glazer: 2.5 (encode)</title></rect>
+<text x="464.4" y="273.0" text-anchor="middle" font-size="8" class="muted">2.5</text>
 <text x="464.4" y="296.0" text-anchor="end" font-size="9" class="fg" font-weight="bold" transform="rotate(-15 464.4,296.0)">glazer</text>
-<rect x="498.8" y="238.8" width="56.8" height="47.2" class="bar-1"><title>fast_yaml: 17.7 (encode)</title></rect>
-<text x="527.2" y="235.8" text-anchor="middle" font-size="8" class="muted">17.7</text>
-<text x="527.2" y="296.0" text-anchor="end" font-size="9" class="fg" transform="rotate(-15 527.2,296.0)">fast_yaml</text>
-<rect x="561.6" y="231.9" width="56.8" height="54.1" class="bar-2"><title>ymlr: 20.3 (encode)</title></rect>
-<text x="590.0" y="228.9" text-anchor="middle" font-size="8" class="muted">20.3</text>
-<text x="590.0" y="296.0" text-anchor="end" font-size="9" class="fg" transform="rotate(-15 590.0,296.0)">ymlr</text>
+<rect x="498.8" y="226.4" width="56.8" height="59.6" class="bar-1"><title>ymlr: 14.9 (encode)</title></rect>
+<text x="527.2" y="223.4" text-anchor="middle" font-size="8" class="muted">14.9</text>
+<text x="527.2" y="296.0" text-anchor="end" font-size="9" class="fg" transform="rotate(-15 527.2,296.0)">ymlr</text>
+<rect x="561.6" y="224.8" width="56.8" height="61.2" class="bar-2"><title>fast_yaml: 15.3 (encode)</title></rect>
+<text x="590.0" y="221.8" text-anchor="middle" font-size="8" class="muted">15.3</text>
+<text x="590.0" y="296.0" text-anchor="end" font-size="9" class="fg" transform="rotate(-15 590.0,296.0)">fast_yaml</text>
 <text x="652.8" y="282.0" text-anchor="middle" font-size="8" class="faint">N/A</text>
 <text x="652.8" y="296.0" text-anchor="end" font-size="9" class="fg" transform="rotate(-15 652.8,296.0)">yaml_rustler</text>
 <text x="715.6" y="282.0" text-anchor="middle" font-size="8" class="faint">N/A</text>
@@ -166,40 +162,44 @@
 <text x="44.0" y="373.7" text-anchor="end" font-size="9" class="muted">2000</text>
 <line x1="50.0" y1="344.0" x2="370.0" y2="344.0" class="grid" stroke-width="1"/>
 <text x="44.0" y="347.0" text-anchor="end" font-size="9" class="muted">3000</text>
-<rect x="56.0" y="415.0" width="56.8" height="9.0" class="bar-glazer"><title>glazer: 337.8 (decode)</title></rect>
-<text x="84.4" y="412.0" text-anchor="middle" font-size="8" class="muted">337.8</text>
+<rect x="56.0" y="418.0" width="56.8" height="6.0" class="bar-glazer"><title>glazer: 226.7 (decode)</title></rect>
+<text x="84.4" y="415.0" text-anchor="middle" font-size="8" class="muted">226.7</text>
 <text x="84.4" y="434.0" text-anchor="end" font-size="9" class="fg" font-weight="bold" transform="rotate(-15 84.4,434.0)">glazer</text>
-<rect x="118.8" y="414.2" width="56.8" height="9.8" class="bar-1"><title>rusty_csv: 366.5 (decode)</title></rect>
-<text x="147.2" y="411.2" text-anchor="middle" font-size="8" class="muted">366.5</text>
+<rect x="118.8" y="416.9" width="56.8" height="7.1" class="bar-1"><title>rusty_csv: 266 (decode)</title></rect>
+<text x="147.2" y="413.9" text-anchor="middle" font-size="8" class="muted">266</text>
 <text x="147.2" y="434.0" text-anchor="end" font-size="9" class="fg" transform="rotate(-15 147.2,434.0)">rusty_csv</text>
-<rect x="181.6" y="405.0" width="56.8" height="19.0" class="bar-2"><title>erl_csv: 711.6 (decode)</title></rect>
-<text x="210.0" y="402.0" text-anchor="middle" font-size="8" class="muted">711.6</text>
+<rect x="181.6" y="410.0" width="56.8" height="14.0" class="bar-2"><title>erl_csv: 525.2 (decode)</title></rect>
+<text x="210.0" y="407.0" text-anchor="middle" font-size="8" class="muted">525.2</text>
 <text x="210.0" y="434.0" text-anchor="end" font-size="9" class="fg" transform="rotate(-15 210.0,434.0)">erl_csv</text>
-<rect x="244.4" y="372.8" width="56.8" height="51.2" class="bar-3"><title>nimble_csv: 1919.6 (decode)</title></rect>
-<text x="272.8" y="369.8" text-anchor="middle" font-size="8" class="muted">1919.6</text>
+<rect x="244.4" y="385.7" width="56.8" height="38.3" class="bar-3"><title>nimble_csv: 1435.3 (decode)</title></rect>
+<text x="272.8" y="382.7" text-anchor="middle" font-size="8" class="muted">1435.3</text>
 <text x="272.8" y="434.0" text-anchor="end" font-size="9" class="fg" transform="rotate(-15 272.8,434.0)">nimble_csv</text>
-<rect x="307.2" y="344.8" width="56.8" height="79.2" class="bar-4"><title>csv: 2969.8 (decode)</title></rect>
-<text x="335.6" y="341.8" text-anchor="middle" font-size="8" class="muted">2969.8</text>
+<rect x="307.2" y="367.7" width="56.8" height="56.3" class="bar-4"><title>csv: 2109.5 (decode)</title></rect>
+<text x="335.6" y="364.7" text-anchor="middle" font-size="8" class="muted">2109.5</text>
 <text x="335.6" y="434.0" text-anchor="end" font-size="9" class="fg" transform="rotate(-15 335.6,434.0)">csv</text>
 <line x1="50.0" y1="424.0" x2="370.0" y2="424.0" class="axis" stroke-width="1"/>
 <text x="570.0" y="342.0" text-anchor="middle" font-size="13" font-weight="bold" class="fg">CSV encode — 130.9K</text>
 <line x1="430.0" y1="424.0" x2="750.0" y2="424.0" class="grid" stroke-width="1"/>
 <text x="424.0" y="427.0" text-anchor="end" font-size="9" class="muted">0</text>
+<line x1="430.0" y1="404.0" x2="750.0" y2="404.0" class="grid" stroke-width="1"/>
+<text x="424.0" y="407.0" text-anchor="end" font-size="9" class="muted">2000</text>
 <line x1="430.0" y1="384.0" x2="750.0" y2="384.0" class="grid" stroke-width="1"/>
-<text x="424.0" y="387.0" text-anchor="end" font-size="9" class="muted">5000</text>
+<text x="424.0" y="387.0" text-anchor="end" font-size="9" class="muted">4000</text>
+<line x1="430.0" y1="364.0" x2="750.0" y2="364.0" class="grid" stroke-width="1"/>
+<text x="424.0" y="367.0" text-anchor="end" font-size="9" class="muted">6000</text>
 <line x1="430.0" y1="344.0" x2="750.0" y2="344.0" class="grid" stroke-width="1"/>
-<text x="424.0" y="347.0" text-anchor="end" font-size="9" class="muted">10000</text>
-<rect x="436.0" y="422.7" width="56.8" height="1.3" class="bar-glazer"><title>glazer: 167.6 (encode)</title></rect>
-<text x="464.4" y="419.7" text-anchor="middle" font-size="8" class="muted">167.6</text>
+<text x="424.0" y="347.0" text-anchor="end" font-size="9" class="muted">8000</text>
+<rect x="436.0" y="422.8" width="56.8" height="1.2" class="bar-glazer"><title>glazer: 119 (encode)</title></rect>
+<text x="464.4" y="419.8" text-anchor="middle" font-size="8" class="muted">119</text>
 <text x="464.4" y="434.0" text-anchor="end" font-size="9" class="fg" font-weight="bold" transform="rotate(-15 464.4,434.0)">glazer</text>
-<rect x="498.8" y="417.8" width="56.8" height="6.2" class="bar-1"><title>erl_csv: 779.4 (encode)</title></rect>
-<text x="527.2" y="414.8" text-anchor="middle" font-size="8" class="muted">779.4</text>
+<rect x="498.8" y="418.5" width="56.8" height="5.5" class="bar-1"><title>erl_csv: 548.5 (encode)</title></rect>
+<text x="527.2" y="415.5" text-anchor="middle" font-size="8" class="muted">548.5</text>
 <text x="527.2" y="434.0" text-anchor="end" font-size="9" class="fg" transform="rotate(-15 527.2,434.0)">erl_csv</text>
-<rect x="561.6" y="413.3" width="56.8" height="10.7" class="bar-2"><title>nimble_csv: 1334.7 (encode)</title></rect>
-<text x="590.0" y="410.3" text-anchor="middle" font-size="8" class="muted">1334.7</text>
+<rect x="561.6" y="413.4" width="56.8" height="10.6" class="bar-2"><title>nimble_csv: 1063.9 (encode)</title></rect>
+<text x="590.0" y="410.4" text-anchor="middle" font-size="8" class="muted">1063.9</text>
 <text x="590.0" y="434.0" text-anchor="end" font-size="9" class="fg" transform="rotate(-15 590.0,434.0)">nimble_csv</text>
-<rect x="624.4" y="352.7" width="56.8" height="71.3" class="bar-3"><title>csv: 8913.9 (encode)</title></rect>
-<text x="652.8" y="349.7" text-anchor="middle" font-size="8" class="muted">8913.9</text>
+<rect x="624.4" y="349.7" width="56.8" height="74.3" class="bar-3"><title>csv: 7429.3 (encode)</title></rect>
+<text x="652.8" y="346.7" text-anchor="middle" font-size="8" class="muted">7429.3</text>
 <text x="652.8" y="434.0" text-anchor="end" font-size="9" class="fg" transform="rotate(-15 652.8,434.0)">csv</text>
 <text x="715.6" y="420.0" text-anchor="middle" font-size="8" class="faint">N/A</text>
 <text x="715.6" y="434.0" text-anchor="end" font-size="9" class="fg" transform="rotate(-15 715.6,434.0)">rusty_csv</text>
