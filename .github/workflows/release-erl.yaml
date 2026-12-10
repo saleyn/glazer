@@ -7,7 +7,7 @@ on:
     workflows: ["build"]
     types: [completed]
     branches: [main]
-  workflow_dispatch:
+  workflow_dispatch:   # releases the main branch only
 
 env:
   # Number of most-recent Hex.pm releases to keep active (not retire).
@@ -124,13 +124,14 @@ jobs:
     runs-on: ubuntu-latest
     needs: [build-nifs]
     # Only a successful build of a push to main may release. Build runs for
-    # pull requests are excluded, so unreviewed code cannot be tagged.
+    # pull requests are excluded, so unreviewed code cannot be tagged. A manual
+    # run must also start from main: it would otherwise release any branch's commit.
     if: >
       (github.event_name == 'workflow_run' &&
        github.event.workflow_run.conclusion == 'success' &&
        github.event.workflow_run.event == 'push' &&
        github.event.workflow_run.head_branch == 'main') ||
-      github.event_name == 'workflow_dispatch'
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
     outputs:
       should_tag: ${{ steps.resolve.outputs.should_tag }}
       version:    ${{ steps.resolve.outputs.version }}
@@ -142,7 +143,7 @@ jobs:
         with:
           # Tag the commit that the successful build tested, not whatever
           # main points to when this job runs. workflow_dispatch has no
-          # workflow_run, so it uses the commit it was started on.
+          # workflow_run, so it uses the commit it was started on (always main).
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false

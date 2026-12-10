@@ -21,7 +21,7 @@ on:
     workflows: ["Python package"]
     types: [completed]
     branches: [main]
-  workflow_dispatch:   # releases the commit it was started on; check the build status first
+  workflow_dispatch:   # releases the main branch only; check the build status first
 
 permissions:
   contents: read
@@ -31,13 +31,14 @@ jobs:
     name: Detect version increase
     runs-on: ubuntu-latest
     # Only a successful build of a push to main may release. Pull request builds are excluded,
-    # so unreviewed code cannot be tagged.
+    # so unreviewed code cannot be tagged. A manual run must also start from main: the
+    # workflow would otherwise check out the commit of any branch and release it.
     if: >
       (github.event_name == 'workflow_run' &&
        github.event.workflow_run.conclusion == 'success' &&
        github.event.workflow_run.event == 'push' &&
        github.event.workflow_run.head_branch == 'main') ||
-      github.event_name == 'workflow_dispatch'
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
     outputs:
       publish: ${{ steps.check.outputs.publish }}
       version: ${{ steps.check.outputs.version }}
@@ -50,6 +51,8 @@ jobs:
           persist-credentials: false
 
       - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: false
 
       - name: Compare the version with PyPI
         id: check
@@ -95,6 +98,8 @@ jobs:
           persist-credentials: false
 
       - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: false
 
       # The sdist carries glazer's C++ headers, copied from ../c_src into py/glazer-src.
       - name: Copy glazer headers
