@@ -1,0 +1,10 @@
+/build/
+/.venv/
+__pycache__/
+/bench/results/
+/glazer-src/
+/dist/
+/_skbuild/
+*.egg-info/
+/glazer/glazer_py*.so
+/glazer_native*.so
