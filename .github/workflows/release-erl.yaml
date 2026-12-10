@@ -1,10 +1,11 @@
-name: Tag and Release
+name:     Erlang Tag and Release
+run-name: Erlang Tag and Release ${{ github.ref_name }} (${{ github.event_name }}) by ${{ github.actor }}
 
 on:
   # Release only after the "build" workflow has finished on main. The build
   # runs on the push that merges a PR, so merging alone does not release.
   workflow_run:
-    workflows: ["build"]
+    workflows: ["Erlang Package Build"]
     types: [completed]
     branches: [main]
   workflow_dispatch:   # releases the main branch only

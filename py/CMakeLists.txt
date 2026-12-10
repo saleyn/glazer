@@ -29,7 +29,16 @@ endif()
 nanobind_add_module(glazer_py glazer_native.cpp)
 set_target_properties(glazer_py PROPERTIES CXX_STANDARD ${GLAZER_CXX_STANDARD} CXX_STANDARD_REQUIRED ON)
 target_include_directories(glazer_py PRIVATE "${GLAZER_DIR}" "${GLAZER_DIR}/core")
-target_compile_options(glazer_py PRIVATE -Wall -Wno-unused-function)
+if(MSVC)
+  target_compile_options(glazer_py PRIVATE /W3)
+else()
+  target_compile_options(glazer_py PRIVATE -Wall -Wno-unused-function)
+endif()
+# The module resolves the CPython API from the interpreter at load time. Apple's linker
+# rejects undefined symbols by default, so allow them, as setuptools does.
+if(APPLE)
+  target_link_options(glazer_py PRIVATE "LINKER:-undefined,dynamic_lookup")
+endif()
 # -march names an x86-64 level. ARM and MSVC builds do not take it.
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang" AND CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
   target_compile_options(glazer_py PRIVATE "-march=${GLAZER_MARCH}")

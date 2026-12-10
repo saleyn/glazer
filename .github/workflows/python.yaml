@@ -1,4 +1,5 @@
-name: Python package
+name:     Python Package Build
+run-name: Python Package Build ${{ github.ref_name }} (${{ github.event_name }}) by ${{ github.actor }}
 
 # Builds the glazer Python package (py/) as an sdist and wheels, and runs the unit tests against
 # each installed wheel. Runs on every push to main and on workflow_dispatch.
@@ -76,7 +77,7 @@ jobs:
         run: make -C py sync
 
       - name: Build and test wheels
-        uses: pypa/cibuildwheel@v3
+        uses: pypa/cibuildwheel@v4.4.0
         env:
           CIBW_BUILD: "cp314-*"
           CIBW_ARCHS: ${{ matrix.platform.archs }}
@@ -92,12 +93,14 @@ jobs:
           CIBW_ENVIRONMENT_MACOS: 'PATH="${{ matrix.platform.bin_dir }}:$PATH"'
           # Installs LLVM 20 on the Windows runner; the path is the install location.
           CIBW_BEFORE_ALL_WINDOWS: "choco install llvm --version 20.1.8 -y"
+          # v4 bundles Windows DLLs with delvewheel by default; keep the v3 behavior (no repair).
+          CIBW_REPAIR_WHEEL_COMMAND_WINDOWS: ""
           CIBW_ENVIRONMENT_WINDOWS: 'PATH="${{ matrix.platform.bin_dir }};$PATH"'
           CIBW_BEFORE_ALL_MACOS: "brew install llvm@20"
           CIBW_CONFIG_SETTINGS: >-
             cmake.define.GLAZER_CXX_STANDARD=${{ matrix.platform.cxx }}
             cmake.define.CMAKE_CXX_COMPILER=${{ matrix.platform.cxx_compiler }}
-          CIBW_TEST_COMMAND: "python -m unittest discover -s {project}/tests"
+          CIBW_TEST_COMMAND: "python -m unittest discover -s {package}/tests"
         with:
           package-dir: py
           output-dir: wheelhouse

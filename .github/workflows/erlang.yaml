@@ -1,4 +1,5 @@
-name: build
+name:     Erlang Package Build
+run-name: Erlang Package Build ${{ github.ref_name }} (${{ github.event_name }}) by ${{ github.actor }}
 
 permissions:
   contents: read

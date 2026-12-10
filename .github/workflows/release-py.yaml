@@ -1,4 +1,5 @@
-name: Release Python
+name:     Python Tag and Release
+run-name: Python Tag and Release ${{ github.ref_name }} (${{ github.event_name }}) by ${{ github.actor }}
 
 # Releases the glazer Python package when the version in py/pyproject.toml is newer than every
 # release on PyPI. It runs after a successful "Python package" build of a push to main, so only
@@ -18,7 +19,7 @@ name: Release Python
 on:
   # Release only after the "Python package" workflow has finished on main.
   workflow_run:
-    workflows: ["Python package"]
+    workflows: ["Python Package Build"]
     types: [completed]
     branches: [main]
   workflow_dispatch:   # releases the main branch only; check the build status first
@@ -156,7 +157,7 @@ jobs:
         run: make -C py sync
 
       - name: Build and test wheels
-        uses: pypa/cibuildwheel@v3
+        uses: pypa/cibuildwheel@v4.4.0
         env:
           CIBW_BUILD: "cp314-*"
           CIBW_ARCHS: ${{ matrix.platform.archs }}
@@ -172,12 +173,14 @@ jobs:
           CIBW_ENVIRONMENT_MACOS: 'PATH="${{ matrix.platform.bin_dir }}:$PATH"'
           # Installs LLVM 20 on the Windows runner; the path is the install location.
           CIBW_BEFORE_ALL_WINDOWS: "choco install llvm --version 20.1.8 -y"
+          # v4 bundles Windows DLLs with delvewheel by default; keep the v3 behavior (no repair).
+          CIBW_REPAIR_WHEEL_COMMAND_WINDOWS: ""
           CIBW_ENVIRONMENT_WINDOWS: 'PATH="${{ matrix.platform.bin_dir }};$PATH"'
           CIBW_BEFORE_ALL_MACOS: "brew install llvm@20"
           CIBW_CONFIG_SETTINGS: >-
             cmake.define.GLAZER_CXX_STANDARD=${{ matrix.platform.cxx }}
             cmake.define.CMAKE_CXX_COMPILER=${{ matrix.platform.cxx_compiler }}
-          CIBW_TEST_COMMAND: "python -m unittest discover -s {project}/tests"
+          CIBW_TEST_COMMAND: "python -m unittest discover -s {package}/tests"
         with:
           package-dir: py
           output-dir: wheelhouse
