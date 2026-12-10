@@ -8,6 +8,7 @@
 #   make bench            build, run the Python benchmarks, write bench/results/COMPARISON.md
 #   make verify           build, check schema verdicts against jsonschema on mutated documents
 #   make pgo              profile-guided build: instrument, run bench/pgo_train.py, rebuild
+#   make package          sync the headers, then build the sdist and wheel in dist/ (cleared first)
 #   make clean            remove build/ and the module in OUT_DIR
 #
 # Variables:
@@ -61,7 +62,7 @@ GLAZER_FILES := $(shell find $(GLAZER_SRC)/core -type f 2>/dev/null)
 OPT_STAMP    := $(BUILD)/.opt-pgo$(PGO)
 NB_INC       := -I$(NB_DIR)/include -I$(NB_DIR)/ext/robin_map/include -I$(PY_INC)
 
-.PHONY: all setup sync dist test bench charts verify pgo clean
+.PHONY: all setup sync dist package test bench charts verify pgo clean
 
 all: $(OUT_DIR)/glazer_py$(PY_EXT)
 
@@ -80,6 +81,12 @@ sync:
 # Source distribution and wheel, in dist/. Needs uv and network access for the build backend.
 dist: sync
 	uv build --out-dir dist
+
+# Clean package build: empties dist/ first, so it holds only the artifacts of this build.
+package: sync
+	rm -rf dist
+	uv build --out-dir dist
+	@ls -1 dist
 
 test: all
 	PYTHONPATH="$(CURDIR)" "$(PYTHON)" -m unittest discover -s tests -v
