@@ -43,28 +43,32 @@
 <text x="200.0" y="20" text-anchor="middle" font-size="13" font-weight="bold" class="fg">twitter (616.7K) validate, µs</text>
 <line x1="50" y1="184.0" x2="390" y2="184.0" class="grid" stroke-width="1"/>
 <text x="44" y="187.0" text-anchor="end" font-size="10" class="muted">0</text>
-<line x1="50" y1="146.5" x2="390" y2="146.5" class="grid" stroke-width="1"/>
-<text x="44" y="149.5" text-anchor="end" font-size="10" class="muted">1000</text>
+<line x1="50" y1="159.0" x2="390" y2="159.0" class="grid" stroke-width="1"/>
+<text x="44" y="162.0" text-anchor="end" font-size="10" class="muted">1000</text>
+<line x1="50" y1="134.0" x2="390" y2="134.0" class="grid" stroke-width="1"/>
+<text x="44" y="137.0" text-anchor="end" font-size="10" class="muted">2000</text>
 <line x1="50" y1="109.0" x2="390" y2="109.0" class="grid" stroke-width="1"/>
-<text x="44" y="112.0" text-anchor="end" font-size="10" class="muted">2000</text>
-<line x1="50" y1="71.5" x2="390" y2="71.5" class="grid" stroke-width="1"/>
-<text x="44" y="74.5" text-anchor="end" font-size="10" class="muted">3000</text>
+<text x="44" y="112.0" text-anchor="end" font-size="10" class="muted">3000</text>
+<line x1="50" y1="84.0" x2="390" y2="84.0" class="grid" stroke-width="1"/>
+<text x="44" y="87.0" text-anchor="end" font-size="10" class="muted">4000</text>
+<line x1="50" y1="59.0" x2="390" y2="59.0" class="grid" stroke-width="1"/>
+<text x="44" y="62.0" text-anchor="end" font-size="10" class="muted">5000</text>
 <line x1="50" y1="34.0" x2="390" y2="34.0" class="grid" stroke-width="1"/>
-<text x="44" y="37.0" text-anchor="end" font-size="10" class="muted">4000</text>
-<rect x="63.6" y="179.1" width="40.8" height="4.9" class="bar-glazer"><title>glazer: 130.9 µs</title></rect>
-<text x="84.0" y="175.1" text-anchor="middle" font-size="10" class="fg">130.9</text>
+<text x="44" y="37.0" text-anchor="end" font-size="10" class="muted">6000</text>
+<rect x="63.6" y="179.1" width="40.8" height="4.9" class="bar-glazer"><title>glazer: 196.5 µs</title></rect>
+<text x="84.0" y="175.1" text-anchor="middle" font-size="10" class="fg">196.5</text>
 <text x="84.0" y="196" text-anchor="end" font-size="10" class="fg" font-weight="bold" transform="rotate(-15 84.0,196)">glazer</text>
-<rect x="131.6" y="151.9" width="40.8" height="32.1" class="bar-2"><title>json_xema: 854.9 µs</title></rect>
-<text x="152.0" y="164.9" text-anchor="middle" font-size="10" class="onbar">854.9</text>
+<rect x="131.6" y="154.9" width="40.8" height="29.1" class="bar-2"><title>json_xema: 1163.4 µs</title></rect>
+<text x="152.0" y="167.9" text-anchor="middle" font-size="10" class="onbar">1163.4</text>
 <text x="152.0" y="196" text-anchor="end" font-size="10" class="fg" transform="rotate(-15 152.0,196)">json_xema</text>
-<rect x="199.6" y="142.4" width="40.8" height="41.6" class="bar-3"><title>jsv: 1110.1 µs</title></rect>
-<text x="220.0" y="155.4" text-anchor="middle" font-size="10" class="onbar">1110.1</text>
+<rect x="199.6" y="147.1" width="40.8" height="36.9" class="bar-3"><title>jsv: 1477.6 µs</title></rect>
+<text x="220.0" y="160.1" text-anchor="middle" font-size="10" class="onbar">1477.6</text>
 <text x="220.0" y="196" text-anchor="end" font-size="10" class="fg" transform="rotate(-15 220.0,196)">jsv</text>
-<rect x="267.6" y="131.2" width="40.8" height="52.8" class="bar-4"><title>exonerate: 1408.5 µs</title></rect>
-<text x="288.0" y="144.2" text-anchor="middle" font-size="10" class="onbar">1408.5</text>
+<rect x="267.6" y="137.0" width="40.8" height="47.0" class="bar-4"><title>exonerate: 1880.9 µs</title></rect>
+<text x="288.0" y="150.0" text-anchor="middle" font-size="10" class="onbar">1880.9</text>
 <text x="288.0" y="196" text-anchor="end" font-size="10" class="fg" transform="rotate(-15 288.0,196)">exonerate</text>
-<rect x="335.6" y="40.6" width="40.8" height="143.4" class="bar-1"><title>ex_json_schema: 3823.7 µs</title></rect>
-<text x="356.0" y="53.6" text-anchor="middle" font-size="10" class="onbar">3823.7</text>
+<rect x="335.6" y="56.1" width="40.8" height="127.9" class="bar-1"><title>ex_json_schema: 5114.4 µs</title></rect>
+<text x="356.0" y="69.1" text-anchor="middle" font-size="10" class="onbar">5114.4</text>
 <text x="356.0" y="196" text-anchor="end" font-size="10" class="fg" transform="rotate(-15 356.0,196)">ex_json_schema</text>
 <line x1="50" y1="184" x2="390" y2="184" class="axis" stroke-width="1"/>
 </svg>
