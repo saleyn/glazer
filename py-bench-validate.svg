@@ -44,49 +44,49 @@
 <line x1="64" y1="96.0" x2="904" y2="96.0" class="grid"/>
 <text x="56" y="100.0" text-anchor="end" font-size="11" class="muted">10,000</text>
 <line x1="64" y1="96" x2="64" y2="364" class="axis"/>
-<rect x="80.8" y="343.1" width="31.6" height="20.9" class="bar-glazer"><title>glazer-py small: 780 MB/s</title></rect>
-<text x="96.6" y="339.1" text-anchor="middle" font-size="9" class="fg">780</text>
-<rect x="114.4" y="357.9" width="31.6" height="6.1" class="bar-1"><title>pydantic small: 227 MB/s</title></rect>
-<text x="130.2" y="353.9" text-anchor="middle" font-size="9" class="fg">227</text>
-<rect x="148.0" y="362.1" width="31.6" height="1.9" class="bar-2"><title>fastjsonschema small: 72.5 MB/s</title></rect>
-<text x="163.8" y="358.1" text-anchor="middle" font-size="9" class="fg">72.5</text>
-<rect x="181.6" y="363.9" width="31.6" height="0.1" class="bar-3"><title>jsonschema small: 3.9 MB/s</title></rect>
-<text x="197.4" y="359.9" text-anchor="middle" font-size="9" class="fg">3.9</text>
+<rect x="80.8" y="347.0" width="31.6" height="17.0" class="bar-glazer"><title>glazer-py small: 633 MB/s</title></rect>
+<text x="96.6" y="343.0" text-anchor="middle" font-size="9" class="fg">633</text>
+<rect x="114.4" y="360.0" width="31.6" height="4.0" class="bar-1"><title>pydantic small: 150 MB/s</title></rect>
+<text x="130.2" y="356.0" text-anchor="middle" font-size="9" class="fg">150</text>
+<rect x="148.0" y="362.4" width="31.6" height="1.6" class="bar-2"><title>fastjsonschema small: 58.9 MB/s</title></rect>
+<text x="163.8" y="358.4" text-anchor="middle" font-size="9" class="fg">58.9</text>
+<rect x="181.6" y="363.9" width="31.6" height="0.1" class="bar-3"><title>jsonschema small: 3.0 MB/s</title></rect>
+<text x="197.4" y="359.9" text-anchor="middle" font-size="9" class="fg">3.0</text>
 <text x="148.0" y="384" text-anchor="middle" font-size="13" class="fg">small</text>
-<rect x="248.8" y="340.6" width="31.6" height="23.4" class="bar-glazer"><title>glazer-py openrtb: 873 MB/s</title></rect>
-<text x="264.6" y="336.6" text-anchor="middle" font-size="9" class="fg">873</text>
-<rect x="282.4" y="358.0" width="31.6" height="6.0" class="bar-1"><title>pydantic openrtb: 225 MB/s</title></rect>
-<text x="298.2" y="354.0" text-anchor="middle" font-size="9" class="fg">225</text>
-<rect x="316.0" y="362.0" width="31.6" height="2.0" class="bar-2"><title>fastjsonschema openrtb: 75.0 MB/s</title></rect>
-<text x="331.8" y="358.0" text-anchor="middle" font-size="9" class="fg">75.0</text>
-<rect x="349.6" y="363.9" width="31.6" height="0.1" class="bar-3"><title>jsonschema openrtb: 3.8 MB/s</title></rect>
-<text x="365.4" y="359.9" text-anchor="middle" font-size="9" class="fg">3.8</text>
+<rect x="248.8" y="345.7" width="31.6" height="18.3" class="bar-glazer"><title>glazer-py openrtb: 682 MB/s</title></rect>
+<text x="264.6" y="341.7" text-anchor="middle" font-size="9" class="fg">682</text>
+<rect x="282.4" y="359.6" width="31.6" height="4.4" class="bar-1"><title>pydantic openrtb: 165 MB/s</title></rect>
+<text x="298.2" y="355.6" text-anchor="middle" font-size="9" class="fg">165</text>
+<rect x="316.0" y="362.2" width="31.6" height="1.8" class="bar-2"><title>fastjsonschema openrtb: 68.7 MB/s</title></rect>
+<text x="331.8" y="358.2" text-anchor="middle" font-size="9" class="fg">68.7</text>
+<rect x="349.6" y="363.9" width="31.6" height="0.1" class="bar-3"><title>jsonschema openrtb: 3.4 MB/s</title></rect>
+<text x="365.4" y="359.9" text-anchor="middle" font-size="9" class="fg">3.4</text>
 <text x="316.0" y="384" text-anchor="middle" font-size="13" class="fg">openrtb</text>
-<rect x="416.8" y="293.6" width="31.6" height="70.4" class="bar-glazer"><title>glazer-py esad: 2,627 MB/s</title></rect>
-<text x="432.6" y="289.6" text-anchor="middle" font-size="9" class="fg">2,627</text>
-<rect x="450.4" y="343.2" width="31.6" height="20.8" class="bar-1"><title>pydantic esad: 777 MB/s</title></rect>
-<text x="466.2" y="339.2" text-anchor="middle" font-size="9" class="fg">777</text>
-<rect x="484.0" y="355.3" width="31.6" height="8.7" class="bar-2"><title>fastjsonschema esad: 324 MB/s</title></rect>
-<text x="499.8" y="351.3" text-anchor="middle" font-size="9" class="fg">324</text>
-<rect x="517.6" y="363.5" width="31.6" height="0.5" class="bar-3"><title>jsonschema esad: 17.4 MB/s</title></rect>
-<text x="533.4" y="359.5" text-anchor="middle" font-size="9" class="fg">17.4</text>
+<rect x="416.8" y="310.0" width="31.6" height="54.0" class="bar-glazer"><title>glazer-py esad: 2,014 MB/s</title></rect>
+<text x="432.6" y="306.0" text-anchor="middle" font-size="9" class="fg">2,014</text>
+<rect x="450.4" y="349.9" width="31.6" height="14.1" class="bar-1"><title>pydantic esad: 527 MB/s</title></rect>
+<text x="466.2" y="345.9" text-anchor="middle" font-size="9" class="fg">527</text>
+<rect x="484.0" y="357.1" width="31.6" height="6.9" class="bar-2"><title>fastjsonschema esad: 256 MB/s</title></rect>
+<text x="499.8" y="353.1" text-anchor="middle" font-size="9" class="fg">256</text>
+<rect x="517.6" y="363.6" width="31.6" height="0.4" class="bar-3"><title>jsonschema esad: 13.2 MB/s</title></rect>
+<text x="533.4" y="359.6" text-anchor="middle" font-size="9" class="fg">13.2</text>
 <text x="484.0" y="384" text-anchor="middle" font-size="13" class="fg">esad</text>
-<rect x="584.8" y="160.0" width="31.6" height="204.0" class="bar-glazer"><title>glazer-py twitter: 7,614 MB/s</title></rect>
-<text x="600.6" y="156.0" text-anchor="middle" font-size="9" class="fg">7,614</text>
-<rect x="618.4" y="329.9" width="31.6" height="34.1" class="bar-1"><title>pydantic twitter: 1,271 MB/s</title></rect>
-<text x="634.2" y="325.9" text-anchor="middle" font-size="9" class="fg">1,271</text>
-<rect x="652.0" y="346.1" width="31.6" height="17.9" class="bar-2"><title>fastjsonschema twitter: 667 MB/s</title></rect>
-<text x="667.8" y="342.1" text-anchor="middle" font-size="9" class="fg">667</text>
-<rect x="685.6" y="363.0" width="31.6" height="1.0" class="bar-3"><title>jsonschema twitter: 36.1 MB/s</title></rect>
-<text x="701.4" y="359.0" text-anchor="middle" font-size="9" class="fg">36.1</text>
+<rect x="584.8" y="192.6" width="31.6" height="171.4" class="bar-glazer"><title>glazer-py twitter: 6,397 MB/s</title></rect>
+<text x="600.6" y="188.6" text-anchor="middle" font-size="9" class="fg">6,397</text>
+<rect x="618.4" y="335.5" width="31.6" height="28.5" class="bar-1"><title>pydantic twitter: 1,063 MB/s</title></rect>
+<text x="634.2" y="331.5" text-anchor="middle" font-size="9" class="fg">1,063</text>
+<rect x="652.0" y="348.1" width="31.6" height="15.9" class="bar-2"><title>fastjsonschema twitter: 591 MB/s</title></rect>
+<text x="667.8" y="344.1" text-anchor="middle" font-size="9" class="fg">591</text>
+<rect x="685.6" y="363.2" width="31.6" height="0.8" class="bar-3"><title>jsonschema twitter: 31.6 MB/s</title></rect>
+<text x="701.4" y="359.2" text-anchor="middle" font-size="9" class="fg">31.6</text>
 <text x="652.0" y="384" text-anchor="middle" font-size="13" class="fg">twitter</text>
-<rect x="752.8" y="259.6" width="31.6" height="104.4" class="bar-glazer"><title>glazer-py twitter2: 3,895 MB/s</title></rect>
-<text x="768.6" y="255.6" text-anchor="middle" font-size="9" class="fg">3,895</text>
-<rect x="786.4" y="345.7" width="31.6" height="18.3" class="bar-1"><title>pydantic twitter2: 681 MB/s</title></rect>
-<text x="802.2" y="341.7" text-anchor="middle" font-size="9" class="fg">681</text>
-<rect x="820.0" y="352.3" width="31.6" height="11.7" class="bar-2"><title>fastjsonschema twitter2: 438 MB/s</title></rect>
-<text x="835.8" y="348.3" text-anchor="middle" font-size="9" class="fg">438</text>
-<rect x="853.6" y="363.4" width="31.6" height="0.6" class="bar-3"><title>jsonschema twitter2: 21.2 MB/s</title></rect>
-<text x="869.4" y="359.4" text-anchor="middle" font-size="9" class="fg">21.2</text>
+<rect x="752.8" y="284.4" width="31.6" height="79.6" class="bar-glazer"><title>glazer-py twitter2: 2,969 MB/s</title></rect>
+<text x="768.6" y="280.4" text-anchor="middle" font-size="9" class="fg">2,969</text>
+<rect x="786.4" y="350.4" width="31.6" height="13.6" class="bar-1"><title>pydantic twitter2: 507 MB/s</title></rect>
+<text x="802.2" y="346.4" text-anchor="middle" font-size="9" class="fg">507</text>
+<rect x="820.0" y="355.1" width="31.6" height="8.9" class="bar-2"><title>fastjsonschema twitter2: 333 MB/s</title></rect>
+<text x="835.8" y="351.1" text-anchor="middle" font-size="9" class="fg">333</text>
+<rect x="853.6" y="363.6" width="31.6" height="0.4" class="bar-3"><title>jsonschema twitter2: 16.2 MB/s</title></rect>
+<text x="869.4" y="359.6" text-anchor="middle" font-size="9" class="fg">16.2</text>
 <text x="820.0" y="384" text-anchor="middle" font-size="13" class="fg">twitter2</text>
 </svg>
