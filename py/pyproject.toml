@@ -1,0 +1,31 @@
+[build-system]
+requires = ["scikit-build-core>=0.11", "nanobind>=2.4"]
+build-backend = "scikit_build_core.build"
+
+[project]
+name = "glazer"
+version = "1.4.0"
+description = "JSON decoder, encoder, reformatter and JSON Schema validator, from glazer's C++ core."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.14"
+authors = [{ name = "Serge Aleynikov" }]
+classifiers = [
+  "Programming Language :: C++",
+  "Programming Language :: Python :: 3 :: Only",
+  "Programming Language :: Python :: 3.14",
+  "Topic :: Software Development :: Libraries",
+]
+dependencies = []
+
+[project.optional-dependencies]
+# Libraries the benchmarks in bench/ compare against.
+bench = ["orjson", "msgspec", "ssrjson", "jsonschema", "fastjsonschema", "pydantic"]
+
+[tool.scikit-build]
+cmake.version = ">=3.26"
+wheel.packages = ["glazer"]
+# glazer's C++ headers, copied by `make sync`, so the source distribution can build alone.
+sdist.include = ["glazer-src/**"]
+sdist.exclude = ["bench/results/**", "build/**", "dist/**", ".venv/**", "glazer/glazer_py*"]

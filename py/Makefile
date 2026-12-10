@@ -1,0 +1,124 @@
+# Python binding for glazer's JSON decoder, encoder, reformatter and JSON Schema validator.
+# It is built from glazer's c_src/ headers, with the Python value backend
+# (glazer_backend_pyvalue.hpp), so nothing here depends on Erlang or erl_nif.h.
+#
+#   make setup            create .venv and install the benchmark dependencies (once, with uv)
+#   make                  build glazer/glazer_py<EXT_SUFFIX> in OUT_DIR (default: glazer/)
+#   make test             build, then run the unit tests in tests/
+#   make bench            build, run the Python benchmarks, write bench/results/COMPARISON.md
+#   make verify           build, check schema verdicts against jsonschema on mutated documents
+#   make pgo              profile-guided build: instrument, run bench/pgo_train.py, rebuild
+#   make clean            remove build/ and the module in OUT_DIR
+#
+# Variables:
+#   PYTHON=path           interpreter to build and run with (default: .venv/bin/python if it exists)
+#   OUT_DIR=path          where the module is written (default: the glazer package, glazer/)
+#   GLAZER_SRC=path       glazer's c_src/ (default ../c_src)
+#   FORMAT=ascii          bench table as plain text instead of markdown
+#   UNIT=us               bench table in median microseconds per call instead of MB/s
+
+CXX        ?= g++
+PYTHON     ?= $(if $(wildcard $(CURDIR)/.venv/bin/python),$(CURDIR)/.venv/bin/python,python3)
+GLAZER_SRC ?= ../c_src
+OUT_DIR    ?= glazer
+BUILD      := build
+PGO        ?= 0
+FORMAT     ?= markdown
+UNIT       ?= mbs
+
+NB_DIR  := $(shell $(PYTHON) -c "import nanobind,os;print(os.path.dirname(nanobind.__file__))")
+PY_INC  := $(shell $(PYTHON) -c "import sysconfig;print(sysconfig.get_paths()['include'])")
+PY_EXT  := $(shell $(PYTHON) -c "import sysconfig;print(sysconfig.get_config_var('EXT_SUFFIX'))")
+
+PCRE_CFLAGS := $(shell pkg-config --cflags libpcre2-8)
+PCRE_LIBS   := $(shell pkg-config --libs libpcre2-8)
+
+ifeq ($(PGO),generate)
+  PGO_DIR := $(BUILD)/pgo
+  PGO_OPT := -fprofile-generate=$(PGO_DIR) -fprofile-update=single
+  PGO_LD  := -fprofile-generate=$(PGO_DIR)
+else ifeq ($(PGO),use)
+  PGO_DIR := $(BUILD)/pgo
+  PGO_OPT := -fprofile-use=$(PGO_DIR) -fprofile-correction -Wno-missing-profile
+  PGO_LD  := -fprofile-use=$(PGO_DIR)
+else
+  PGO_OPT :=
+  PGO_LD  :=
+endif
+
+# Same optimisation flags as glazer's release build (c_src/Makefile, OPT_LEVEL O3), without
+# PGO unless asked. x86-64-v3 enables glazer's AVX2 scanners. Override with
+# GLAZER_MARCH=-march=x86-64-v2 for a build that must run on older CPUs.
+GLAZER_MARCH ?= -march=x86-64-v3 -mtune=generic
+OPT      := -O3 -DNDEBUG $(GLAZER_MARCH) -finline-functions -fdata-sections -ffunction-sections -flto=auto -fno-fat-lto-objects $(PGO_OPT)
+# c_src/ and c_src/core/ are on the path, as in glazer's own build, so the core's includes
+# (and vendors/) resolve.
+CXXFLAGS := -std=c++2b $(OPT) -fPIC -Wall -Wno-unused-function -I$(GLAZER_SRC) -I$(GLAZER_SRC)/core -DGLAZER_HAVE_PCRE2 $(PCRE_CFLAGS)
+LDFLAGS  := -flto=auto -Wl,--gc-sections $(PGO_LD)
+
+# Objects are rebuilt when glazer's headers change, and when the flags change (PGO mode).
+GLAZER_FILES := $(shell find $(GLAZER_SRC)/core -type f 2>/dev/null)
+OPT_STAMP    := $(BUILD)/.opt-pgo$(PGO)
+NB_INC       := -I$(NB_DIR)/include -I$(NB_DIR)/ext/robin_map/include -I$(PY_INC)
+
+.PHONY: all setup sync dist test bench charts verify pgo clean
+
+all: $(OUT_DIR)/glazer_py$(PY_EXT)
+
+setup:
+	cd "$(CURDIR)" && uv venv -q .venv && uv pip install -q -p .venv \
+	  orjson msgspec ssrjson jsonschema fastjsonschema pydantic nanobind
+
+# Copies glazer's c_src/ (without tools/) into glazer-src/, which the source distribution
+# carries. The wheel build and the sdist use glazer-src/ when it exists, otherwise ../c_src.
+sync:
+	@test -d "$(GLAZER_SRC)" || { echo "sync: GLAZER_SRC=$(GLAZER_SRC) not found" >&2; exit 1; }
+	rm -rf glazer-src
+	mkdir -p glazer-src
+	cd "$(GLAZER_SRC)" && tar cf - --exclude=tools --exclude='sonic*' . | (cd "$(CURDIR)/glazer-src" && tar xf -)
+
+# Source distribution and wheel, in dist/. Needs uv and network access for the build backend.
+dist: sync
+	uv build --out-dir dist
+
+test: all
+	PYTHONPATH="$(CURDIR)" "$(PYTHON)" -m unittest discover -s tests -v
+
+bench: all
+	cd bench && "$(PYTHON)" bench.py
+	cd bench && "$(PYTHON)" compare.py --format $(FORMAT) --unit $(UNIT) > results/COMPARISON.md
+	@cat bench/results/COMPARISON.md
+
+# SVG charts of the latest results, written to bench/results/charts/.
+charts: bench
+	cd bench && "$(PYTHON)" gen_charts.py
+
+verify: all
+	cd bench && "$(PYTHON)" verdict_check.py
+
+# Profile-guided build. The profile lives in $(BUILD)/pgo; the training run is bench/pgo_train.py.
+pgo:
+	rm -rf $(BUILD)/pgo
+	$(MAKE) all PGO=generate
+	"$(PYTHON)" bench/pgo_train.py
+	$(MAKE) all PGO=use
+
+$(BUILD):
+	mkdir -p $(BUILD)
+
+# Removes the stamps of other modes, so switching PGO modes rebuilds every object.
+$(OPT_STAMP): | $(BUILD)
+	rm -f $(BUILD)/.opt-pgo*
+	touch $@
+
+$(BUILD)/nb_combined.o: $(NB_DIR)/src/nb_combined.cpp | $(BUILD)
+	$(CXX) $(CXXFLAGS) $(NB_INC) -c $< -o $@
+
+$(BUILD)/glazer_native.o: glazer_native.cpp $(wildcard *.hpp) $(GLAZER_FILES) $(OPT_STAMP) | $(BUILD)
+	$(CXX) $(CXXFLAGS) $(NB_INC) -c $< -o $@
+
+$(OUT_DIR)/glazer_py$(PY_EXT): $(BUILD)/nb_combined.o $(BUILD)/glazer_native.o
+	$(CXX) -shared -fPIC $(LDFLAGS) $^ -o $@ $(PCRE_LIBS)
+
+clean:
+	rm -rf $(BUILD) $(OUT_DIR)/glazer_py$(PY_EXT)
