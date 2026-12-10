@@ -46,59 +46,59 @@
 <line x1="64" y1="96.0" x2="904" y2="96.0" class="grid"/>
 <text x="56" y="100.0" text-anchor="end" font-size="11" class="muted">1,000</text>
 <line x1="64" y1="96" x2="64" y2="364" class="axis"/>
-<rect x="80.8" y="307.7" width="24.9" height="56.3" class="bar-glazer"><title>glazer-py small: 210 MB/s</title></rect>
-<text x="93.2" y="303.7" text-anchor="middle" font-size="9" class="fg">210</text>
-<rect x="107.7" y="299.9" width="24.9" height="64.1" class="bar-1"><title>ssrjson small: 239 MB/s</title></rect>
-<text x="120.1" y="295.9" text-anchor="middle" font-size="9" class="fg">239</text>
-<rect x="134.6" y="315.6" width="24.9" height="48.4" class="bar-2"><title>orjson small: 181 MB/s</title></rect>
-<text x="147.0" y="311.6" text-anchor="middle" font-size="9" class="fg">181</text>
-<rect x="161.4" y="312.8" width="24.9" height="51.2" class="bar-3"><title>msgspec small: 191 MB/s</title></rect>
-<text x="173.9" y="308.8" text-anchor="middle" font-size="9" class="fg">191</text>
-<rect x="188.3" y="351.6" width="24.9" height="12.4" class="bar-4"><title>json small: 46.4 MB/s</title></rect>
-<text x="200.8" y="347.6" text-anchor="middle" font-size="9" class="fg">46.4</text>
+<rect x="80.8" y="257.3" width="24.9" height="106.7" class="bar-glazer"><title>glazer-py small: 398 MB/s</title></rect>
+<text x="93.2" y="253.3" text-anchor="middle" font-size="9" class="fg">398</text>
+<rect x="107.7" y="247.5" width="24.9" height="116.5" class="bar-1"><title>ssrjson small: 435 MB/s</title></rect>
+<text x="120.1" y="243.5" text-anchor="middle" font-size="9" class="fg">435</text>
+<rect x="134.6" y="272.0" width="24.9" height="92.0" class="bar-2"><title>orjson small: 343 MB/s</title></rect>
+<text x="147.0" y="268.0" text-anchor="middle" font-size="9" class="fg">343</text>
+<rect x="161.4" y="247.8" width="24.9" height="116.2" class="bar-3"><title>msgspec small: 434 MB/s</title></rect>
+<text x="173.9" y="243.8" text-anchor="middle" font-size="9" class="fg">434</text>
+<rect x="188.3" y="341.6" width="24.9" height="22.4" class="bar-4"><title>json small: 83.4 MB/s</title></rect>
+<text x="200.8" y="337.6" text-anchor="middle" font-size="9" class="fg">83.4</text>
 <text x="148.0" y="384" text-anchor="middle" font-size="13" class="fg">small</text>
-<rect x="248.8" y="298.1" width="24.9" height="65.9" class="bar-glazer"><title>glazer-py openrtb: 246 MB/s</title></rect>
-<text x="261.2" y="294.1" text-anchor="middle" font-size="9" class="fg">246</text>
-<rect x="275.7" y="289.1" width="24.9" height="74.9" class="bar-1"><title>ssrjson openrtb: 279 MB/s</title></rect>
-<text x="288.1" y="285.1" text-anchor="middle" font-size="9" class="fg">279</text>
-<rect x="302.6" y="303.4" width="24.9" height="60.6" class="bar-2"><title>orjson openrtb: 226 MB/s</title></rect>
-<text x="315.0" y="299.4" text-anchor="middle" font-size="9" class="fg">226</text>
-<rect x="329.4" y="297.5" width="24.9" height="66.5" class="bar-3"><title>msgspec openrtb: 248 MB/s</title></rect>
-<text x="341.9" y="293.5" text-anchor="middle" font-size="9" class="fg">248</text>
-<rect x="356.3" y="340.3" width="24.9" height="23.7" class="bar-4"><title>json openrtb: 88.3 MB/s</title></rect>
-<text x="368.8" y="336.3" text-anchor="middle" font-size="9" class="fg">88.3</text>
+<rect x="248.8" y="233.6" width="24.9" height="130.4" class="bar-glazer"><title>glazer-py openrtb: 487 MB/s</title></rect>
+<text x="261.2" y="229.6" text-anchor="middle" font-size="9" class="fg">487</text>
+<rect x="275.7" y="218.9" width="24.9" height="145.1" class="bar-1"><title>ssrjson openrtb: 541 MB/s</title></rect>
+<text x="288.1" y="214.9" text-anchor="middle" font-size="9" class="fg">541</text>
+<rect x="302.6" y="248.5" width="24.9" height="115.5" class="bar-2"><title>orjson openrtb: 431 MB/s</title></rect>
+<text x="315.0" y="244.5" text-anchor="middle" font-size="9" class="fg">431</text>
+<rect x="329.4" y="232.2" width="24.9" height="131.8" class="bar-3"><title>msgspec openrtb: 492 MB/s</title></rect>
+<text x="341.9" y="228.2" text-anchor="middle" font-size="9" class="fg">492</text>
+<rect x="356.3" y="317.4" width="24.9" height="46.6" class="bar-4"><title>json openrtb: 174 MB/s</title></rect>
+<text x="368.8" y="313.4" text-anchor="middle" font-size="9" class="fg">174</text>
 <text x="316.0" y="384" text-anchor="middle" font-size="13" class="fg">openrtb</text>
-<rect x="416.8" y="243.3" width="24.9" height="120.7" class="bar-glazer"><title>glazer-py esad: 450 MB/s</title></rect>
-<text x="429.2" y="239.3" text-anchor="middle" font-size="9" class="fg">450</text>
-<rect x="443.7" y="229.2" width="24.9" height="134.8" class="bar-1"><title>ssrjson esad: 503 MB/s</title></rect>
-<text x="456.1" y="225.2" text-anchor="middle" font-size="9" class="fg">503</text>
-<rect x="470.6" y="257.6" width="24.9" height="106.4" class="bar-2"><title>orjson esad: 397 MB/s</title></rect>
-<text x="483.0" y="253.6" text-anchor="middle" font-size="9" class="fg">397</text>
-<rect x="497.4" y="255.1" width="24.9" height="108.9" class="bar-3"><title>msgspec esad: 406 MB/s</title></rect>
-<text x="509.9" y="251.1" text-anchor="middle" font-size="9" class="fg">406</text>
-<rect x="524.3" y="326.5" width="24.9" height="37.5" class="bar-4"><title>json esad: 140 MB/s</title></rect>
-<text x="536.8" y="322.5" text-anchor="middle" font-size="9" class="fg">140</text>
+<rect x="416.8" y="123.0" width="24.9" height="241.0" class="bar-glazer"><title>glazer-py esad: 899 MB/s</title></rect>
+<text x="429.2" y="119.0" text-anchor="middle" font-size="9" class="fg">899</text>
+<rect x="443.7" y="101.3" width="24.9" height="262.7" class="bar-1"><title>ssrjson esad: 980 MB/s</title></rect>
+<text x="456.1" y="97.3" text-anchor="middle" font-size="9" class="fg">980</text>
+<rect x="470.6" y="163.4" width="24.9" height="200.6" class="bar-2"><title>orjson esad: 749 MB/s</title></rect>
+<text x="483.0" y="159.4" text-anchor="middle" font-size="9" class="fg">749</text>
+<rect x="497.4" y="143.6" width="24.9" height="220.4" class="bar-3"><title>msgspec esad: 822 MB/s</title></rect>
+<text x="509.9" y="139.6" text-anchor="middle" font-size="9" class="fg">822</text>
+<rect x="524.3" y="293.5" width="24.9" height="70.5" class="bar-4"><title>json esad: 263 MB/s</title></rect>
+<text x="536.8" y="289.5" text-anchor="middle" font-size="9" class="fg">263</text>
 <text x="484.0" y="384" text-anchor="middle" font-size="13" class="fg">esad</text>
-<rect x="584.8" y="249.3" width="24.9" height="114.7" class="bar-glazer"><title>glazer-py twitter: 428 MB/s</title></rect>
-<text x="597.2" y="245.3" text-anchor="middle" font-size="9" class="fg">428</text>
-<rect x="611.7" y="234.8" width="24.9" height="129.2" class="bar-1"><title>ssrjson twitter: 482 MB/s</title></rect>
-<text x="624.1" y="230.8" text-anchor="middle" font-size="9" class="fg">482</text>
-<rect x="638.6" y="240.5" width="24.9" height="123.5" class="bar-2"><title>orjson twitter: 461 MB/s</title></rect>
-<text x="651.0" y="236.5" text-anchor="middle" font-size="9" class="fg">461</text>
-<rect x="665.4" y="265.2" width="24.9" height="98.8" class="bar-3"><title>msgspec twitter: 369 MB/s</title></rect>
-<text x="677.9" y="261.2" text-anchor="middle" font-size="9" class="fg">369</text>
-<rect x="692.3" y="331.0" width="24.9" height="33.0" class="bar-4"><title>json twitter: 123 MB/s</title></rect>
-<text x="704.8" y="327.0" text-anchor="middle" font-size="9" class="fg">123</text>
+<rect x="584.8" y="140.4" width="24.9" height="223.6" class="bar-glazer"><title>glazer-py twitter: 834 MB/s</title></rect>
+<text x="597.2" y="136.4" text-anchor="middle" font-size="9" class="fg">834</text>
+<rect x="611.7" y="137.2" width="24.9" height="226.8" class="bar-1"><title>ssrjson twitter: 846 MB/s</title></rect>
+<text x="624.1" y="133.2" text-anchor="middle" font-size="9" class="fg">846</text>
+<rect x="638.6" y="141.1" width="24.9" height="222.9" class="bar-2"><title>orjson twitter: 832 MB/s</title></rect>
+<text x="651.0" y="137.1" text-anchor="middle" font-size="9" class="fg">832</text>
+<rect x="665.4" y="175.9" width="24.9" height="188.1" class="bar-3"><title>msgspec twitter: 702 MB/s</title></rect>
+<text x="677.9" y="171.9" text-anchor="middle" font-size="9" class="fg">702</text>
+<rect x="692.3" y="305.9" width="24.9" height="58.1" class="bar-4"><title>json twitter: 217 MB/s</title></rect>
+<text x="704.8" y="301.9" text-anchor="middle" font-size="9" class="fg">217</text>
 <text x="652.0" y="384" text-anchor="middle" font-size="13" class="fg">twitter</text>
-<rect x="752.8" y="279.2" width="24.9" height="84.8" class="bar-glazer"><title>glazer-py twitter2: 316 MB/s</title></rect>
-<text x="765.2" y="275.2" text-anchor="middle" font-size="9" class="fg">316</text>
-<rect x="779.7" y="272.0" width="24.9" height="92.0" class="bar-1"><title>ssrjson twitter2: 343 MB/s</title></rect>
-<text x="792.1" y="268.0" text-anchor="middle" font-size="9" class="fg">343</text>
-<rect x="806.6" y="274.7" width="24.9" height="89.3" class="bar-2"><title>orjson twitter2: 333 MB/s</title></rect>
-<text x="819.0" y="270.7" text-anchor="middle" font-size="9" class="fg">333</text>
-<rect x="833.4" y="281.1" width="24.9" height="82.9" class="bar-3"><title>msgspec twitter2: 309 MB/s</title></rect>
-<text x="845.9" y="277.1" text-anchor="middle" font-size="9" class="fg">309</text>
-<rect x="860.3" y="325.4" width="24.9" height="38.6" class="bar-4"><title>json twitter2: 144 MB/s</title></rect>
-<text x="872.8" y="321.4" text-anchor="middle" font-size="9" class="fg">144</text>
+<rect x="752.8" y="201.3" width="24.9" height="162.7" class="bar-glazer"><title>glazer-py twitter2: 607 MB/s</title></rect>
+<text x="765.2" y="197.3" text-anchor="middle" font-size="9" class="fg">607</text>
+<rect x="779.7" y="197.9" width="24.9" height="166.1" class="bar-1"><title>ssrjson twitter2: 620 MB/s</title></rect>
+<text x="792.1" y="193.9" text-anchor="middle" font-size="9" class="fg">620</text>
+<rect x="806.6" y="205.0" width="24.9" height="159.0" class="bar-2"><title>orjson twitter2: 593 MB/s</title></rect>
+<text x="819.0" y="201.0" text-anchor="middle" font-size="9" class="fg">593</text>
+<rect x="833.4" y="214.1" width="24.9" height="149.9" class="bar-3"><title>msgspec twitter2: 559 MB/s</title></rect>
+<text x="845.9" y="210.1" text-anchor="middle" font-size="9" class="fg">559</text>
+<rect x="860.3" y="288.0" width="24.9" height="76.0" class="bar-4"><title>json twitter2: 283 MB/s</title></rect>
+<text x="872.8" y="284.0" text-anchor="middle" font-size="9" class="fg">283</text>
 <text x="820.0" y="384" text-anchor="middle" font-size="13" class="fg">twitter2</text>
 </svg>
