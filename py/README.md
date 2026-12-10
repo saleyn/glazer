@@ -1,13 +1,97 @@
 # glazer for Python
 
-Python bindings for glazer's JSON decoder, encoder, reformatter and JSON Schema validator.
-The C++ core is glazer's own `c_src/core`, built with the Python value backend, so no Erlang
-runtime is needed.
+Source code: https://github.com/saleyn/glazer
 
-glazer is the fastest JSON validator in the [benchmark below](#performance): it validates
-faster than jsonschema, fastjsonschema and pydantic in every case measured. Its encoder and
-decoder are competitive with orjson, msgspec and ssrjson, at most 27% below the fastest in
-each case, but they are not the fastest.
+glazer is a fast JSON parser (decoder), encoder, reformatter and JSON Schema
+validator. The glazer project implements these for **Erlang**, **Elixir** and
+**Python**. This package is the Python part. It is independent of the Erlang and
+Elixir components: it needs no Erlang runtime.
+
+The back-end is glazer's C++ core, built as a Python extension module with the
+Python value back-end. The module is built with
+[nanobind](https://github.com/wjakob/nanobind).
+
+Python functions take and return `bytes` for JSON text. Other functions work on
+Python values:
+
+- `loads` decodes JSON bytes to Python values. It checks UTF-8 in every string
+  and key, and raises `UnicodeDecodeError` (a `ValueError`) for invalid input.
+- `dumps` encodes Python values as compact JSON bytes.
+- `minify` and `prettify` change whitespace only. They do not check UTF-8.
+- `compile_schema` compiles a JSON Schema for `validate` (Python values) and
+  `validate_bytes` (JSON bytes). It implements JSON Schema 2020-12, as the Erlang
+  package does; `refs` and `format_assertion` set the `$ref` documents and the
+  `format` behaviour. See the documentation.
+
+**Full documentation:** the usage guide on Read the Docs has examples for every
+function, the UTF-8 rules, the schema options and the error cases. To
+build it locally, run `make -C docs html` in this directory.
+
+## Installation
+
+glazer needs Python 3.14 or later. Wheels (prebuilt packages) are published for
+Linux (x86-64 and aarch64), macOS (arm64 and x86-64) and Windows (x86-64). On
+any other platform, pip builds the package from the source distribution, which
+needs a C++ compiler with C++23 support.
+
+### pip
+
+Install into a virtual environment, so the package stays with the project that
+uses it:
+
+```sh
+python3.14 -m venv .venv
+source .venv/bin/activate        # Windows: .venv\Scripts\activate
+pip install glazer
+```
+
+To upgrade, or to pin a version:
+
+```sh
+pip install --upgrade glazer
+pip install glazer==1.4.0
+```
+
+### uv
+
+[uv](https://docs.astral.sh/uv/) can install into a virtual environment, or add
+glazer to a project.
+
+Into a virtual environment:
+
+```sh
+uv venv --python 3.14 .venv
+source .venv/bin/activate        # Windows: .venv\Scripts\activate
+uv pip install glazer
+```
+
+In a uv project, which records the dependency in `pyproject.toml` and `uv.lock`:
+
+```sh
+uv add glazer
+uv run python -c "import glazer; print(glazer.dumps({'ok': True}))"
+```
+
+To upgrade the locked version:
+
+```sh
+uv lock --upgrade-package glazer
+uv sync
+```
+
+### Building from source
+
+To build the package from the source distribution instead of a wheel, pass `--no-binary`:
+
+```sh
+pip install --no-binary glazer glazer
+```
+
+This needs CMake 3.26 or later and a C++ compiler with C++23 support. The build
+needs no system libraries. For a development checkout, see [Build and
+test](#build-and-test).
+
+Quick start:
 
 ```python
 import glazer
@@ -41,17 +125,78 @@ make test         # build the module, then run tests/
 make bench        # run bench/ and write bench/results/COMPARISON.md
 make charts       # run bench/ and write the SVG charts to bench/results/charts/
 make verify       # check schema verdicts against jsonschema on mutated documents
+make test-jsts    # run the official JSON-Schema-Test-Suite (2020-12); fetches it on first run
 make pgo          # profile-guided build of the module
 ```
 
+`make test` skips the JSON Schema suite, because its first run needs network
+access. `make test-jsts` runs the official suite's 2020-12 cases, with the same
+scope as the Erlang package's test. The suite is pinned at commit `38dea93`, the
+same commit as the Erlang package's test, and is fetched into `_build/` at the
+repository root.
+
 The module is written next to `glazer.py`, as `glazer_native.<EXT_SUFFIX>`. Use
-`make PYTHON=/path/to/python` to build for another interpreter; it needs nanobind installed.
-The default interpreter is `.venv/bin/python` when it exists, otherwise `python3`.
+`make PYTHON=/path/to/python` to build for another interpreter; it needs
+nanobind installed. The default interpreter is `.venv/bin/python` when it
+exists, otherwise `python3`.
+
+## How to benchmark
+
+The benchmarks compare glazer with other Python libraries on the corpora in
+`bench/corpus/`. Run them from this directory:
+
+```sh
+make setup     # once: installs the benchmark dependencies into .venv
+make bench     # builds the module, runs bench/, prints the tables and writes COMPARISON.md
+make charts    # the same run, plus the SVG charts in bench/results/charts/
+make verify    # checks the schema verdicts against jsonschema (correctness, not speed)
+```
+
+**What is measured**
+
+- **Throughput** in MB/s, higher is better. Each measurement is the median of 15
+  timed batches, after a short warm-up.
+- **Operations:** `decode` and `encode` for `json`, `orjson`, `msgspec`,
+  `ssrjson` and glazer. `validate` checks a decoded object against a schema, and
+  `val_bytes` decodes JSON text and validates it in one call. The schema
+  validators are `jsonschema`, `fastjsonschema`, `pydantic` and glazer.
+  Libraries without an operation show `-`.
+- **Corpora:** `small`, `esad`, `openrtb`, `twitter` and `twitter2`. The schemas
+  for `small`, `twitter` and `openrtb` are in `bench/corpus/schemas/`.
+
+**Options**
+
+- `BENCH_LONG=1 make bench` runs longer warm-ups and 50 samples per measurement.
+  The numbers are steadier, and the run takes longer. The default run took about
+  40 seconds on the development machine.
+- `make bench FORMAT=ascii` prints the tables as plain text instead of Markdown.
+- `make bench UNIT=us` reports the median time per call in microseconds instead
+  of MB/s.
+
+**Where the results go.** Each run writes
+`bench/results/python-<timestamp>.json`, and `make bench` writes the latest
+tables to `bench/results/COMPARISON.md`. Both are git-ignored. CI runs the
+benchmark on each push to `main` and publishes the charts (see
+`.github/workflows/python.yaml`).
+
+**Reading the numbers**
+
+- Run-to-run variation is large. In one session, the `twitter` validate row
+  ranged from 2,214 to 3,289 MB/s across three runs of the same code.
+  Differences smaller than that are noise.
+- Compare results from the same run. The **Factor** column is glazer's
+  throughput divided by the fastest other library in that row, so it is less
+  sensitive to the machine than absolute MB/s.
+- To check a change, build and run the benchmark on the old code and on the new
+  code, alternately, several times each. Keep the machine otherwise idle. Then
+  compare the runs against each other, not against numbers from a different
+  machine.
 
 ## Performance
 
-Throughput in MB/s, higher is better. The **Factor** is glazer's throughput divided by the
-fastest other library in the same row, so a value above 1.00x means glazer is faster.
+Throughput in MB/s, higher is better. The **Factor** is glazer's throughput
+divided by the fastest other library in the same row, so a value above 1.00x
+means glazer is faster.
 
 <p align="center"><img src="https://raw.githubusercontent.com/saleyn/glazer/benchmark-charts/py-bench-validate.svg" width="100%" alt="Python schema validation benchmark, MB/s"/></p>
 <p align="center"><img src="https://raw.githubusercontent.com/saleyn/glazer/benchmark-charts/py-bench-encode.svg" width="100%" alt="Python encode benchmark, MB/s"/></p>
@@ -69,9 +214,9 @@ fastest other library in the same row, so a value above 1.00x means glazer is fa
 | val_bytes | small | 136.1 | - | 58.7 | - | 2.32x |
 | val_bytes | twitter | 424.0 | - | 160.8 | - | 2.64x |
 
-`validate` checks a decoded object against the schema. `val_bytes` decodes JSON text and
-validates it in one call. `-` means the library has no such operation. pydantic validates
-with hand-written models that mirror each schema.
+`validate` checks a decoded object against the schema. `val_bytes` decodes JSON
+text and validates it in one call. `-` means the library has no such operation.
+pydantic validates with hand-written models that mirror each schema.
 
 ### Encode and decode
 
@@ -89,11 +234,12 @@ with hand-written models that mirror each schema.
 | decode | twitter | 217.3 | 253.4 | 188.1 | 259.3 | 0.84x |
 | decode | twitter2 | 146.8 | 163.1 | 150.5 | 184.9 | 0.79x |
 
-The corpora are `small` (140 bytes), `esad` (1.3 KB), `openrtb` (1.2 KB), `twitter` (617 KiB)
-and `twitter2` (758 KiB), in `bench/corpus/`.
+The corpora are `small` (140 bytes), `esad` (1.3 KB), `openrtb` (1.2 KB),
+`twitter` (617 KiB) and `twitter2` (758 KiB), in `bench/corpus/`.
 
-These numbers come from one run on a WSL2 x86_64 machine with Python 3.14.8. Results vary
-between machines and runs. The benchmark workflow (`.github/workflows/python.yaml`) runs on
-each push to `main`. It writes the same tables to the job summary and publishes the charts
-above to the `benchmark-charts` branch. To reproduce the tables and charts locally, run
-`make setup` once, then `make charts`.
+These numbers come from one run on a WSL2 x86_64 machine with Python 3.14.8.
+Results vary between machines and runs. The benchmark workflow
+(`.github/workflows/python.yaml`) runs on each push to `main`. It writes the
+same tables to the job summary and publishes the charts above to the
+`benchmark-charts` branch. To reproduce the tables and charts locally, run `make
+setup` once, then `make charts`.

@@ -204,9 +204,9 @@ pretty_empty_collections_test_() ->
     ?_assertEqual(<<"[]">>, glazer_json:encode([], [pretty])),
     ?_assertEqual(<<"{}">>, glazer_json:encode(#{}, [pretty])),
     %% empty collections nested inside non-empty ones still print inline
-    ?_assertEqual(<<"{\n   \"a\": [],\n   \"b\": {}\n}">>,
+    ?_assertEqual(<<"{\n  \"a\": [],\n  \"b\": {}\n}">>,
                   glazer_json:prettify(<<"{\"a\":[],\"b\":{}}">>)),
-    ?_assertEqual(<<"[\n   1,\n   [],\n   {}\n]">>,
+    ?_assertEqual(<<"[\n  1,\n  [],\n  {}\n]">>,
                   glazer_json:prettify(<<"[1,[],{}]">>))
   ].
 

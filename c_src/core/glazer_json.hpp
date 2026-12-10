@@ -1558,7 +1558,7 @@ inline void json_escape_string_unicode(std::string_view sv, Buf& out,
     if (c < 0x80) [[likely]] {
       if (c == '/' && escape_fwd_slash) {
         if (p > run) out.push(run, p - run);
-        out.push("\\/", 2);
+        out.push("\\/");
         ++p;
         run = p;
       } else if (!NEEDS_ESCAPE_TAB[c]) [[likely]] {
@@ -1588,7 +1588,7 @@ inline void json_escape_string_unicode(std::string_view sv, Buf& out,
                uint8_t(seq_start[2]) == 0xBD)) {
       // Invalid sequence sanitized to U+FFFD (and it wasn't already a
       // literal U+FFFD in the input) — emit the replacement character.
-      out.push("\xEF\xBF\xBD", 3);
+      out.push("\xEF\xBF\xBD");
     } else {
       out.push(seq_start, p - seq_start);
     }
@@ -2019,7 +2019,7 @@ private:
   bool escape_string(std::string_view sv)
   {
     if (sv.empty()) {
-      m_out.push("\"\"", 2);
+      m_out.push("\"\"");
       return true;
     }
 
@@ -2071,9 +2071,34 @@ private:
   // UTF-8, so a code point such as 0xE9 becomes the two bytes C3 A9.
   static bool has_high_byte(const char* s, size_t n)
   {
+    constexpr uint64_t highs = 0x8080808080808080ull;
+    if (n >= 8) {
+      // Eight bytes per word. A final word that overlaps the last full one covers the tail.
+      uint64_t acc = 0;
+      size_t i = 0;
+      for (; i + 8 <= n; i += 8) {
+        uint64_t w;
+        memcpy(&w, s + i, 8);
+        acc |= w;
+      }
+      if (i < n) {
+        uint64_t w;
+        memcpy(&w, s + n - 8, 8);
+        acc |= w;
+      }
+      return (acc & highs) != 0;
+    }
+    if (n >= 4) {
+      // Two overlapping 4-byte words cover 4 to 7 bytes.
+      uint32_t a, b;
+      memcpy(&a, s, 4);
+      memcpy(&b, s + n - 4, 4);
+      return ((a | b) & 0x80808080u) != 0;
+    }
+    unsigned acc = 0;
     for (size_t i = 0; i < n; ++i)
-      if (static_cast<unsigned char>(s[i]) >= 0x80) return true;
-    return false;
+      acc |= static_cast<unsigned char>(s[i]);
+    return (acc & 0x80u) != 0;
   }
 
   bool escape_latin1(const char* s, size_t n)
@@ -2099,7 +2124,7 @@ private:
     if (has_high_byte(s, len))
       return escape_latin1(s, len);
     if (len == 0) {
-      m_out.push("\"\"", 2);
+      m_out.push("\"\"");
       return true;
     }
 
@@ -2131,7 +2156,7 @@ private:
         break;
 
       if (m_opts.escape_fwd_slash && *p == '/') {
-        m_out.push("\\/", 2);
+        m_out.push("\\/");
         ++p;
         continue;
       }
@@ -2162,7 +2187,7 @@ private:
     if (!B::get_double(m_env, term, &d)) [[unlikely]]
       return error("not a float", term);
     if (!std::isfinite(d)) [[unlikely]] {
-      m_out.push("null", 4);
+      m_out.push("null");
       return true;
     }
 
@@ -2188,17 +2213,14 @@ private:
       }
       // Cache miss: encode normally, then capture the output for caching.
       size_t before = m_out.view().size();
-      if (!encode_atom_key(key)) [[unlikely]] return false;
-      m_out.push(':');
+      if (!encode_atom_key<':'>(key)) [[unlikely]] return false;
       size_t after = m_out.view().size();
       size_t emitted = after - before;
       if (emitted < AtomNameCache<B>::MAX_CACHED_LEN)
         m_atom_cache->insert(B::term_word(key), m_out.view().data() + before, emitted);
       return true;
     }
-    if (!encode_key(key)) [[unlikely]] return false;
-    m_out.push(':');
-    return true;
+    return encode_key<':'>(key);
   }
 
   bool encode_binary_key(Term key, const char* data, size_t n)
@@ -2210,12 +2232,12 @@ private:
     }
     if (!m_opts.uescape && !m_opts.escape_fwd_slash && !m_opts.force_utf8) {
       int rc = json_scan_validate(data, n);
-      if (rc < 0) [[unlikely]]
-        return error("invalid UTF-8 in string", key);
-      if (rc > 0) {
+      if (rc > 0) [[likely]] {
         m_out.push_quoted({data, n});
         return true;
       }
+      if (rc < 0) [[unlikely]]
+        return error("invalid UTF-8 in string", key);
       json_escape_string({data, n}, m_out);
       return true;
     }
@@ -2224,28 +2246,33 @@ private:
     return escape_string({data, n});
   }
 
-  bool encode_key(Term key)
+  // Writes a key. Append (default 0) is a character written after the key, such
+  // as the ':' of an object member. Atom keys write it inside their own
+  // reserved span.
+  template <char Append = 0>
+  bool encode_key(Term key) requires (Append == 0 || Append == ':')
   {
     switch (B::term_kind(m_env, key)) {
       case TermKind::Bitstring: {
         Bytes bin;
         if (!B::inspect_binary(m_env, key, &bin))
           return error("not a binary", key);
-        return encode_binary_key(key, reinterpret_cast<const char*>(B::bytes_data(bin)), B::bytes_size(bin));
+        return encode_binary_key(key, reinterpret_cast<const char*>(B::bytes_data(bin)), B::bytes_size(bin)) && finish_key<Append>();
       }
       case TermKind::Atom:
-        return encode_atom_key(key);
+        return encode_atom_key<Append>(key);
       case TermKind::Integer: {
         m_out.push('"');
         if (!BigIntT<B>::encode(m_env, key, m_out))
           return error("cannot encode integer", key);
-        m_out.push('"');
+        m_out.push("\":", 1 + (Append == ':'));
         return true;
       }
       case TermKind::List: {
-        if (B::is_empty_list(m_env, key))
-          return escape_string("");
-
+        if (B::is_empty_list(m_env, key)) {
+          m_out.push("\"\":", 2 + (Append == ':'));
+          return true;
+        }
         Term h, t = key;
         int i = 0;
         const int max_len = sizeof(m_atom_buf) - 1;
@@ -2259,7 +2286,7 @@ private:
         }
         if (!B::is_empty_list(m_env, t)) [[unlikely]]
           return error("list key is not a proper charlist", key);
-        return escape_latin1(m_atom_buf, i);
+        return escape_latin1(m_atom_buf, i) && finish_key<Append>();
       }
       default:
         return error("unsupported key type", key);
@@ -2331,9 +2358,8 @@ private:
         return error("not a tuple", h);
       if (!first) m_out.push(',');
       first = false;
-      if (!encode_key(pp[0])) [[unlikely]]
+      if (!encode_key<':'>(pp[0])) [[unlikely]]
         return error("cannot encode key", pp[0]);
-      m_out.push(':');
       if (!encode(pp[1])) [[unlikely]]
         return error("cannot encode value", pp[1]);
     }
@@ -2343,6 +2369,15 @@ private:
     return true;
   }
 
+  // Appends Append after a key that was written successfully. Append 0 writes nothing.
+  template <char Append>
+  bool finish_key() {
+    if constexpr (Append != 0)
+      m_out.push(Append);
+    return true;
+  }
+
+  template <char Append = 0>
   bool encode_atom_key(Term term) {
     // Object keys are always strings, even for atoms like `true`, `false`, or
     // `nil`. Treat them as names rather than raw JSON literals so the output is
@@ -2355,21 +2390,35 @@ private:
       OutBuf256  tmp_vec(len+1);
       auto tmp = tmp_vec.data();
       B::get_atom(m_env, term, tmp, len + 1);
-      return append_escaped_latin1_atom(tmp, len);
+      return append_escaped_latin1_atom(tmp, len) && finish_key<Append>();
     }
 
     B::get_atom(m_env, term, m_atom_buf, sizeof(m_atom_buf));
-    return append_escaped_latin1_atom(m_atom_buf, len);
+    if constexpr (Append != 0) {
+      // A plain name is written as quotes, name and Append in one reserved span.
+      if (!has_high_byte(m_atom_buf, len) && !m_opts.escape_fwd_slash &&
+          find_escape_pos(m_atom_buf, m_atom_buf + len) == m_atom_buf + len) {
+        m_out.ensure(len + 3);
+        char* d = m_out.tail();
+        d[0] = '"';
+        memcpy(d + 1, m_atom_buf, len);
+        d[++len] = '"';
+        d[++len] = Append;
+        m_out.commit(++len);
+        return true;
+      }
+    }
+    return append_escaped_latin1_atom(m_atom_buf, len) && finish_key<Append>();
   }
 
   // Atoms are immediate terms, so comparing the words is the same as
   // backend identity, without a call into the VM for each comparison.
   bool encode_atom(Term term) {
     const uintptr_t w = B::term_word(term);
-    if (w == B::term_word(B::am_true()))     { m_out.push("true",  4); return true; }
-    if (w == B::term_word(B::am_false()))    { m_out.push("false", 5); return true; }
+    if (w == B::term_word(B::am_true()))     { m_out.push("true");  return true; }
+    if (w == B::term_word(B::am_false()))    { m_out.push("false"); return true; }
     if (w == B::term_word(m_opts.null_term) ||
-        w == B::term_word(B::am_nil()))      { m_out.push("null",  4); return true; }
+        w == B::term_word(B::am_nil()))      { m_out.push("null"); return true; }
     unsigned len = 0;
     if (!B::get_atom_length(m_env, term, &len)) [[unlikely]]
       return error("cannot convert atom to string", term);

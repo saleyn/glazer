@@ -12,6 +12,7 @@
 
 #include "glazer_json.hpp"
 #include "page_read.hpp"
+#include "simd_neon.hpp"
 #include "vendors/glazer_ftoa.hpp"  // shortest round-trip doubles, as repr gives
 #include "vendors/glazer_ltoa.hpp"  // integer text
 
@@ -105,6 +106,15 @@ inline unsigned escape_lanes(__m128i v) {
   return unsigned(_mm_movemask_epi8(bad));
 }
 #endif
+#if defined(__ARM_NEON) || defined(__ARM_NEON__)
+// Bit k is set when lane k of v must be escaped.
+inline unsigned escape_lanes(uint8x16_t v) {
+  const uint8x16_t ctl = vcleq_u8(v, vdupq_n_u8(0x1F));  // v <= 0x1F
+  const uint8x16_t bad = vorrq_u8(vorrq_u8(ctl, vceqq_u8(v, vdupq_n_u8('"'))),
+                                  vceqq_u8(v, vdupq_n_u8('\\')));
+  return neon_mask16(bad);
+}
+#endif
 
 inline size_t find_escape(const char* d, size_t n, size_t i) {
 #if defined(__SSE2__)
@@ -141,6 +151,17 @@ inline size_t find_escape(const char* d, size_t n, size_t i) {
     i += 2;
   }
 #endif
+#if defined(__ARM_NEON) || defined(__ARM_NEON__)
+  for (; i + 16 <= n; i += 16) {
+    const unsigned mask = escape_lanes(vld1q_u8(reinterpret_cast<const uint8_t*>(d + i)));
+    if (mask) return i + size_t(__builtin_ctz(mask));
+  }
+  if (i < n && can_read16(d + i)) {
+    const unsigned mask = escape_lanes(vld1q_u8(reinterpret_cast<const uint8_t*>(d + i))) &
+                          ((1u << (n - i)) - 1u);
+    return mask ? i + size_t(__builtin_ctz(mask)) : n;
+  }
+#endif
 #if defined(__SSE2__)
   // The 8, 4 and 2-byte steps above leave at most one byte.
   if (i < n)
@@ -163,6 +184,12 @@ inline void copy_plain(char* out, const char* src, size_t len) {
     // Copies 16 bytes, of which the first len are the run. The caller has 16 bytes of
     // room at out beyond len.
     _mm_storeu_si128(reinterpret_cast<__m128i*>(out), _mm_loadu_si128(reinterpret_cast<const __m128i*>(src)));
+    return;
+  }
+#endif
+#if defined(__ARM_NEON) || defined(__ARM_NEON__)
+  if (len < 16 && can_read16(src)) {
+    vst1q_u8(reinterpret_cast<uint8_t*>(out), vld1q_u8(reinterpret_cast<const uint8_t*>(src)));
     return;
   }
 #endif
@@ -196,6 +223,12 @@ inline void copy_plain(char* out, const char* src, size_t len) {
   if (i < len)  // last 16 bytes of the run, overlapping the blocks already copied
     _mm_storeu_si128(reinterpret_cast<__m128i*>(out + len - 16),
                      _mm_loadu_si128(reinterpret_cast<const __m128i*>(src + len - 16)));
+#elif defined(__ARM_NEON) || defined(__ARM_NEON__)
+  size_t i = 0;
+  for (; i + 16 <= len; i += 16)
+    vst1q_u8(reinterpret_cast<uint8_t*>(out + i), vld1q_u8(reinterpret_cast<const uint8_t*>(src + i)));
+  if (i < len)  // last 16 bytes of the run, overlapping the blocks already copied
+    vst1q_u8(reinterpret_cast<uint8_t*>(out + len - 16), vld1q_u8(reinterpret_cast<const uint8_t*>(src + len - 16)));
 #else
   std::memcpy(out, src, len);
 #endif
@@ -273,6 +306,41 @@ inline void write_string(Writer& w, PyObject* s) {
       const __m128i last = _mm_loadu_si128(reinterpret_cast<const __m128i*>(d + len - 16));
       const unsigned mask = escape_lanes(last) & (0xFFFFu << (16 - r));  // lanes at or past i
       _mm_storeu_si128(reinterpret_cast<__m128i*>(body + len - 16), last);
+      if (mask) {
+        const size_t p = len - 16 + size_t(__builtin_ctz(mask));
+        w.advance(1 + p);
+        write_escape_run(w, d, len, p, p);
+        return;
+      }
+    }
+    body[len] = '"';
+    w.advance(len + 2);
+    return;
+  }
+#endif
+#if defined(__ARM_NEON) || defined(__ARM_NEON__)
+  if (len >= 16) {
+    // The SSE2 block above, with NEON loads and stores.
+    char* out = w.reserve(len + 2 + 16);
+    out[0] = '"';
+    char* const body = out + 1;
+    size_t i = 0;
+    for (; i + 16 <= len; i += 16) {
+      const uint8x16_t v = vld1q_u8(reinterpret_cast<const uint8_t*>(d + i));
+      const unsigned mask = escape_lanes(v);
+      vst1q_u8(reinterpret_cast<uint8_t*>(body + i), v);
+      if (mask) {
+        const size_t p = i + size_t(__builtin_ctz(mask));
+        w.advance(1 + p);
+        write_escape_run(w, d, len, p, p);
+        return;
+      }
+    }
+    const size_t r = len - i;  // bytes left, 0 to 15
+    if (r) {
+      const uint8x16_t last = vld1q_u8(reinterpret_cast<const uint8_t*>(d + len - 16));
+      const unsigned mask = escape_lanes(last) & (0xFFFFu << (16 - r));  // lanes at or past i
+      vst1q_u8(reinterpret_cast<uint8_t*>(body + len - 16), last);
       if (mask) {
         const size_t p = len - 16 + size_t(__builtin_ctz(mask));
         w.advance(1 + p);

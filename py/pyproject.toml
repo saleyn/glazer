@@ -28,4 +28,4 @@ cmake.version = ">=3.26"
 wheel.packages = ["glazer"]
 # glazer's C++ headers, copied by `make sync`, so the source distribution can build alone.
 sdist.include = ["glazer-src/**"]
-sdist.exclude = ["bench/results/**", "build/**", "dist/**", ".venv/**", "glazer/glazer_py*"]
+sdist.exclude = ["bench/results/**", "build/**", "docs/_build/**", "dist/**", ".venv/**", "glazer/glazer_py*"]

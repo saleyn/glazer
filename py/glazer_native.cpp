@@ -250,4 +250,44 @@ NB_MODULE(glazer_py, m) {
       throw nb::value_error(error.c_str());
     return new Schema(std::make_unique<glz::CompiledSchemaT<V>>(std::move(compiled)));
   }, nb::arg("data"));
+
+  //-----------------------------------------------------------------------------
+  // The full JSON Schema 2020-12 compiler that the Erlang package uses. Options
+  // match the Erlang compile options: format_assertion (default true) and refs,
+  // a dict from URI to the JSON text of a document that $ref may name.
+  //-----------------------------------------------------------------------------
+  m.def("compile_full_schema", [](nb::bytes data, bool format_assertion,
+                                  nb::object refs) {
+    Env env;
+    Term schema;
+    std::string error;
+    if (!decode_term(&env, data, schema, error))
+      throw nb::value_error(error.c_str());
+    glz::SchemaCompilerT<V> compiler(&env);
+    compiler.set_format_assertion(format_assertion);
+    if (!refs.is_none()) {
+      PyObject* key = nullptr;
+      PyObject* value = nullptr;
+      Py_ssize_t pos = 0;
+      while (PyDict_Next(refs.ptr(), &pos, &key, &value)) {
+        if (!PyUnicode_Check(key))
+          throw nb::type_error("refs keys must be str URIs");
+        if (!PyBytes_Check(value))
+          throw nb::type_error("refs values must be bytes (JSON text)");
+        Py_ssize_t n = 0;
+        const char* uri = PyUnicode_AsUTF8AndSize(key, &n);
+        if (!uri)
+          throw nb::python_error();
+        Term doc;
+        if (!decode_term(&env, nb::borrow<nb::bytes>(value), doc, error))
+          throw nb::value_error(error.c_str());
+        compiler.add_document(std::string(uri, size_t(n)), doc);
+      }
+    }
+    auto [ok, compiled] = compiler.compile(schema, error);
+    if (!ok)
+      throw nb::value_error(error.c_str());
+    return new Schema(std::make_unique<glz::CompiledSchemaT<V>>(std::move(compiled)));
+  }, nb::arg("data"), nb::arg("format_assertion") = true,
+     nb::arg("refs").none() = nb::none());
 }

@@ -1711,7 +1711,7 @@ private:
       const char* q = find_byte(p, end, '\'');
       m_out.push(p, q - p);   // bulk-copy bytes up to (not including) the quote
       if (q >= end) break;
-      m_out.push("''", 2);    // double the embedded single quote
+      m_out.push("''");    // double the embedded single quote
       p = q + 1;
     }
     m_out.push('\'');
@@ -1782,12 +1782,12 @@ private:
       case TermKind::Map: {
         size_t size;
         B::get_map_size(m_env, term, &size);
-        if (size == 0) { m_out.push("{}", 2); return true; }
+        if (size == 0) { m_out.push("{}"); return true; }
         return encode_map(term, indent);
       }
 
       case TermKind::List:
-        if (B::is_empty_list(m_env, term)) { m_out.push("[]", 2); return true; }
+        if (B::is_empty_list(m_env, term)) { m_out.push("[]"); return true; }
         return encode_sequence(term, indent);
 
       case TermKind::Tuple: {
@@ -1798,7 +1798,7 @@ private:
           return error("tuple is not an object", term);
 
         if (B::is_empty_list(m_env, tp[0])) {
-          m_out.push("{}", 2);
+          m_out.push("{}");
           return true;
         }
         return encode_proplist(tp[0], indent);
@@ -1812,10 +1812,10 @@ private:
   bool encode_float(Term term) {
     double d;
     if (!B::get_double(m_env, term, &d)) return false;
-    if (std::isnan(d)) { m_out.push(".nan", 4); return true; }
+    if (std::isnan(d)) { m_out.push(".nan"); return true; }
     if (std::isinf(d)) {
-      if (d < 0) m_out.push("-.inf", 5);
-      else       m_out.push(".inf", 4);
+      if (d < 0) m_out.push("-.inf");
+      else       m_out.push(".inf");
       return true;
     }
     char buf[32];
@@ -1824,14 +1824,14 @@ private:
   }
 
   bool encode_atom(Term term) {
-    if (m_opts.null_term && B::is_identical(term, m_opts.null_term)) { m_out.push("null", 4); return true; }
-    if (B::is_identical(term, B::am_true()))         { m_out.push("true",  4); return true; }
-    if (B::is_identical(term, B::am_false()))        { m_out.push("false", 5); return true; }
-    if (B::is_identical(term, B::am_null()))         { m_out.push("null",  4); return true; }
-    if (B::is_identical(term, B::am_nil()))          { m_out.push("null",  4); return true; }
-    if (B::is_identical(term, B::am_infinity()))     { m_out.push(".inf",  4); return true; }
-    if (B::is_identical(term, B::am_neg_infinity())) { m_out.push("-.inf", 5); return true; }
-    if (B::is_identical(term, B::am_nan()))          { m_out.push(".nan",  4); return true; }
+    if (m_opts.null_term && B::is_identical(term, m_opts.null_term)) { m_out.push("null"); return true; }
+    if (B::is_identical(term, B::am_true()))         { m_out.push("true");  return true; }
+    if (B::is_identical(term, B::am_false()))        { m_out.push("false"); return true; }
+    if (B::is_identical(term, B::am_null()))         { m_out.push("null");  return true; }
+    if (B::is_identical(term, B::am_nil()))          { m_out.push("null");  return true; }
+    if (B::is_identical(term, B::am_infinity()))     { m_out.push(".inf");  return true; }
+    if (B::is_identical(term, B::am_neg_infinity())) { m_out.push("-.inf"); return true; }
+    if (B::is_identical(term, B::am_nan()))          { m_out.push(".nan");  return true; }
     std::string_view sv;
     if (!atom_to_sv<B>(m_env, term, m_atom_buf, sizeof(m_atom_buf), sv)) return false;
     emit_string_scalar(sv);
@@ -1853,12 +1853,12 @@ private:
       case TermKind::Map: {
         size_t size;
         B::get_map_size(m_env, term, &size);
-        if (size == 0) { m_out.push(" {}", 3); return true; }
+        if (size == 0) { m_out.push(" {}"); return true; }
         m_out.push('\n');
         return encode_map(term, indent + 2);
       }
       case TermKind::List: {
-        if (B::is_empty_list(m_env, term)) { m_out.push(" []", 3); return true; }
+        if (B::is_empty_list(m_env, term)) { m_out.push(" []"); return true; }
         m_out.push('\n');
         return encode_sequence(term, indent);
       }
@@ -1869,7 +1869,7 @@ private:
           return error("tuple is not an object", term);
 
         if (B::is_empty_list(m_env, tp[0])) {
-          m_out.push(" {}", 3);
+          m_out.push(" {}");
           return true;
         }
         m_out.push('\n');
@@ -1959,7 +1959,7 @@ private:
       if (!first) m_out.push('\n');
       first = false;
       push_indent(m_out, indent);
-      m_out.push("- ", 2);
+      m_out.push("- ");
       if (!encode_item(h, indent + 2)) return false;
     }
     if (!B::is_empty_list(m_env, t)) [[unlikely]]
@@ -1973,11 +1973,11 @@ private:
       case TermKind::Map: {
         size_t size;
         B::get_map_size(m_env, term, &size);
-        if (size == 0) { m_out.push("{}", 2); return true; }
+        if (size == 0) { m_out.push("{}"); return true; }
         return encode_map(term, indent, false);
       }
       case TermKind::List: {
-        if (B::is_empty_list(m_env, term)) { m_out.push("[]", 2); return true; }
+        if (B::is_empty_list(m_env, term)) { m_out.push("[]"); return true; }
         // A nested sequence item: "- - ..." (the inner sequence's first
         // dash immediately follows this item's "- ").
         return encode_sequence_inline(term, indent);
@@ -1986,7 +1986,7 @@ private:
         int arity; const Term* tp;
         B::get_tuple(m_env, term, &arity, &tp);
         if (arity == 1 && B::is_list(m_env, tp[0])) {
-          if (B::is_empty_list(m_env, tp[0])) { m_out.push("{}", 2); return true; }
+          if (B::is_empty_list(m_env, tp[0])) { m_out.push("{}"); return true; }
           return encode_proplist(tp[0], indent, false);
         }
         return false;
@@ -2006,7 +2006,7 @@ private:
     bool first = true;
     while (B::get_list_cell(m_env, t, &h, &t)) {
       if (!first) { m_out.push('\n'); push_indent(m_out, indent); }
-      m_out.push("- ", 2);
+      m_out.push("- ");
       if (!encode_item(h, indent + 2)) return false;
       first = false;
     }

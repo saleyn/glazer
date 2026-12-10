@@ -899,15 +899,22 @@ Glazer's validator is checked against the official [JSON-Schema-Test-Suite](http
 make test-jsts
 ```
 
-The runner is `test/json_schema_suite.es`. It reports in-scope results (2020-12 groups, with format assertions on), and separately counts the groups it excludes: other drafts, optional features, proposals, bignums, and a few upstream issues. The in-scope suite passes in full.
+The runner is `test/json_schema_suite.es`. It reports in-scope results (2020-12 groups, with format assertions on), and separately counts the groups it excludes: other drafts (including the unreleased v1 dialect, `compatibility` `"9999"`), optional features, proposals, bignums, and ECMAScript-only regex syntax. The in-scope suite passes in full.
 
 Unit tests for individual features live in `test/glazer_json_schema_test.erl` (EUnit).
 
 ## Standards compliance
 
-Schema validation targets [JSON Schema 2020-12](https://json-schema.org/specification): the core, applicator, validation and unevaluated vocabularies. Compliance is checked against the official [JSON-Schema-Test-Suite](https://github.com/json-schema-org/JSON-Schema-Test-Suite), pinned at commit `38dea93`. Every in-scope test passes (709 of 709): groups whose `compatibility` covers 2020-12 and that use no legacy keywords. Run it with `make test-jsts`.
+Schema validation targets [JSON Schema 2020-12](https://json-schema.org/specification): the core, applicator, validation and unevaluated vocabularies. Compliance is checked against the official [JSON-Schema-Test-Suite](https://github.com/json-schema-org/JSON-Schema-Test-Suite), pinned at commit `38dea93`. Every in-scope test passes (691 of 691): groups whose `compatibility` covers 2020-12 and that use no legacy keywords. A `compatibility` of `"9999"` is the unreleased v1 dialect, so those groups are out of scope. Run it with `make test-jsts`.
 
-Out of scope, and so not claimed: other drafts (draft 3 to 2019-09 keyword forms), the suite's `optional/` and proposal groups, decimals with more precision than a double, and ECMAScript-only regex syntax. Integers of any size are exact (see [Data model: what gets validated](#data-model-what-gets-validated)). Groups excluded for an upstream issue (json-schema-org/JSON-Schema-Test-Suite#1277) are listed in `test/json_schema_suite.es`.
+Out of scope, and so not claimed: other drafts (draft 3 to 2019-09 keyword forms), the suite's `optional/` and proposal groups, decimals with more precision than a double, and ECMAScript-only regex syntax. Integers of any size are exact (see [Data model: what gets validated](#data-model-what-gets-validated)).
+
+**Test cases with `compatibility` `"9999"`.** The suite labels some groups `"9999"`. That value
+means the unreleased v1 dialect, not 2020-12, so those groups are not 2020-12 tests and are not
+counted here. The suite's maintainers confirmed this in the discussion of
+[json-schema-org/JSON-Schema-Test-Suite#1277](https://github.com/json-schema-org/JSON-Schema-Test-Suite/issues/1277#issuecomment-7577445230).
+That issue also raised bare-name `$dynamicRef` values. Those values appear only in the `9999`
+groups, so they are out of scope too. The 2020-12 groups use the fragment form (`#name`).
 
 ### Formats
 

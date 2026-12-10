@@ -96,9 +96,9 @@ ERL_NIF_TERM nif_encode_integer(ErlNifEnv* env, int argc, const ERL_NIF_TERM arg
 {
   if (argc != 1) [[unlikely]]
     return enif_make_badarg(env);
-  glz::BigInt::StringOut out;
+  OutBuf64 out;
   if (glz::BigInt::encode(env, argv[0], out)) [[likely]]
-    return make_binary(env, out.str);
+    return make_binary(env, out.view());
   return enif_make_badarg(env);
 }
 

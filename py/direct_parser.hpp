@@ -28,6 +28,7 @@
 #elif defined(__SSE2__)
 #include <emmintrin.h>
 #endif
+#include "simd_neon.hpp"
 
 
 namespace direct {
@@ -61,6 +62,19 @@ inline const unsigned char* skip_whitespace(const unsigned char* p, const unsign
     __m128i ws = _mm_or_si128(_mm_or_si128(_mm_cmpeq_epi8(v, vsp), _mm_cmpeq_epi8(v, vnl)),
                               _mm_or_si128(_mm_cmpeq_epi8(v, vtb), _mm_cmpeq_epi8(v, vcr)));
     unsigned mask = unsigned(_mm_movemask_epi8(ws));
+    if (mask != 0xFFFFu) return p + __builtin_ctz(~mask);
+    p += 16;
+  }
+#elif defined(__ARM_NEON) || defined(__ARM_NEON__)
+  const uint8x16_t vsp = vdupq_n_u8(' ');
+  const uint8x16_t vnl = vdupq_n_u8('\n');
+  const uint8x16_t vtb = vdupq_n_u8('\t');
+  const uint8x16_t vcr = vdupq_n_u8('\r');
+  while (p + 16 <= end) {
+    const uint8x16_t v  = vld1q_u8(p);
+    const uint8x16_t ws = vorrq_u8(vorrq_u8(vceqq_u8(v, vsp), vceqq_u8(v, vnl)),
+                                   vorrq_u8(vceqq_u8(v, vtb), vceqq_u8(v, vcr)));
+    const unsigned mask = neon_mask16(ws);
     if (mask != 0xFFFFu) return p + __builtin_ctz(~mask);
     p += 16;
   }
@@ -111,6 +125,27 @@ inline const unsigned char* find_string_special(const unsigned char* p, const un
     return mask ? p + __builtin_ctz(mask) : end;
   }
 #endif
+#if defined(__ARM_NEON) || defined(__ARM_NEON__)
+  {
+    const uint8x16_t vq = vdupq_n_u8('"');
+    const uint8x16_t vb = vdupq_n_u8('\\');
+    const uint8x16_t vc = vdupq_n_u8(0x1F);
+    while (p + 16 <= end) {
+      const uint8x16_t v   = vld1q_u8(p);
+      const uint8x16_t hit = vorrq_u8(vorrq_u8(vceqq_u8(v, vq), vceqq_u8(v, vb)), vcleq_u8(v, vc));
+      const unsigned mask = neon_mask16(hit);
+      if (mask) return p + __builtin_ctz(mask);
+      p += 16;
+    }
+    // Fewer than 16 bytes left: one masked load, when it stays within the page.
+    if (p < end && can_read16(p)) {
+      const uint8x16_t v   = vld1q_u8(p);
+      const uint8x16_t hit = vorrq_u8(vorrq_u8(vceqq_u8(v, vq), vceqq_u8(v, vb)), vcleq_u8(v, vc));
+      const unsigned mask = neon_mask16(hit) & ((1u << (end - p)) - 1u);
+      return mask ? p + __builtin_ctz(mask) : end;
+    }
+  }
+#endif
   while (p < end && *p != '"' && *p != '\\' && *p >= 0x20) ++p;
   return p;
 }
@@ -158,6 +193,19 @@ protected:
         return;
       }
       m_p += 16;  // all sixteen are whitespace: the vector loop continues from here
+    }
+#elif defined(__ARM_NEON) || defined(__ARM_NEON__)
+    // The same one-block check as the SSE2 branch above, with NEON.
+    if (m_p + 16 <= m_end) {
+      const uint8x16_t v  = vld1q_u8(m_p);
+      const uint8x16_t ws = vorrq_u8(vorrq_u8(vceqq_u8(v, vdupq_n_u8(' ')), vceqq_u8(v, vdupq_n_u8('\n'))),
+                                     vorrq_u8(vceqq_u8(v, vdupq_n_u8('\t')), vceqq_u8(v, vdupq_n_u8('\r'))));
+      const unsigned non_ws = ~neon_mask16(ws) & 0xFFFFu;
+      if (non_ws) {
+        m_p += __builtin_ctz(non_ws);
+        return;
+      }
+      m_p += 16;
     }
 #endif
     skip_ws_run();

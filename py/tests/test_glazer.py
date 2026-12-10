@@ -118,5 +118,41 @@ class Schema(unittest.TestCase):
             glazer.compile_schema(b"{")
 
 
+class FullValidator(unittest.TestCase):
+    """Schemas that need the full validator, which compile_schema falls back to."""
+
+    def test_ref_into_the_schema(self):
+        s = glazer.compile_schema(b'{"$ref": "#/$defs/s", "$defs": {"s": {"type": "string"}}}')
+        self.assertTrue(s.validate("x"))
+        self.assertFalse(s.validate(1))
+        self.assertFalse(s.validate_bytes(b"1"))
+
+    def test_ref_to_a_document_passed_in_refs(self):
+        s = glazer.compile_schema(b'{"$ref": "http://example.test/n.json"}',
+                                  refs={"http://example.test/n.json": b'{"type": "integer"}'})
+        self.assertTrue(s.validate(3))
+        self.assertFalse(s.validate("3"))
+        self.assertTrue(s.validate_bytes(b"3"))
+
+    def test_unresolved_ref_raises(self):
+        with self.assertRaises(ValueError):
+            glazer.compile_schema(b'{"$ref": "http://example.test/missing.json"}')
+
+    def test_format_is_asserted_by_default(self):
+        s = glazer.compile_schema(b'{"format": "email"}')
+        self.assertFalse(s.validate("not-an-email"))
+        self.assertTrue(s.validate("a@example.test"))
+
+    def test_format_as_annotation(self):
+        s = glazer.compile_schema(b'{"format": "email"}', format_assertion=False)
+        self.assertTrue(s.validate("not-an-email"))
+
+    def test_bad_argument_types(self):
+        with self.assertRaises(TypeError):
+            glazer.compile_schema(b'{"$ref": "x"}', refs={b"x": b"{}"})
+        with self.assertRaises(TypeError):
+            glazer.compile_schema(b'{"$ref": "x"}', refs={"x": "{}"})
+
+
 if __name__ == "__main__":
     unittest.main()
