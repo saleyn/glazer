@@ -360,7 +360,7 @@ struct DefDerivedT {
 // path is used directly.
 template <size_t N = 256, class Derived = DefDerivedT>
 struct BasicOutBuf : SmallVec<char, N> {
-  using ParentT = SmallVec<char, N>;
+  using ParentT    = SmallVec<char, N>;
   Derived* derived() { return static_cast<Derived*>(this); }
   static_assert(N > 0 && (N & (N - 1)) == 0, "BasicOutBuf: N must be a power of 2");
 
@@ -389,8 +389,8 @@ struct BasicOutBuf : SmallVec<char, N> {
     if (need <= m_cap) [[likely]] return;
     // Smallest base << k >= need, where base is m_cap with a 256 floor.
     size_t base = std::max<size_t>(m_cap, 256);
-    size_t q = (need + base - 1) / base;      // ceil(need / base), >= 1
-    size_t k = std::bit_width(q - 1);
+    size_t q    = (need + base - 1) / base;   // ceil(need / base), >= 1
+    size_t k    = std::bit_width(q - 1);
     set_capacity(base << k);
   }
 
@@ -402,7 +402,7 @@ struct BasicOutBuf : SmallVec<char, N> {
   // Out of line, so the in-capacity check in ensure() inlines at every call site.
   [[gnu::noinline]] void grow(size_t total) {
     // Smallest k >= 1 with m_cap << k >= total.
-    size_t q = (total + m_cap - 1) / m_cap;          // ceil(total / m_cap)
+    size_t q = (total + m_cap - 1) / m_cap;   // ceil(total / m_cap)
     size_t k = std::max<size_t>(1, std::bit_width(q - 1));
     set_capacity(m_cap << k);
   }
@@ -431,19 +431,21 @@ struct BasicOutBuf : SmallVec<char, N> {
   }
 
   void push(char c)                  { ensure(1); m_data[m_len++] = c; }
-  void push(const char* s, size_t n) { ensure(n); memcpy(m_data + m_len, s, n); m_len += n; }
+  template <int M>
+  void push(const char (&s)[M])      { ensure(M-1); memcpy(m_data + m_len, s, M-1); m_len += M-1; }
+  void push(const char* s, size_t n) { ensure(n);   memcpy(m_data + m_len, s, n);   m_len += n; }
   void push(std::string_view sv)     { push(sv.data(), sv.size()); }
 
   void push_quoted(std::string_view sv) {
     const size_t n = sv.size();
-    ensure(n + 2);
+    const size_t m = n + 2;
+    ensure(m);
     char* dst = m_data + m_len;
     *dst++ = '"';
     if (n != 0) [[likely]]
       memcpy(dst, sv.data(), n);
-    dst   += n;
-    *dst++ = '"';
-    m_len  = static_cast<size_t>(dst - m_data);
+    *(dst + n) = '"';
+    commit(m);
   }
 
   // Use functions below with caution: they do not check capacity and may

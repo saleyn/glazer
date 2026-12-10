@@ -8,9 +8,9 @@
 %%
 %% Exits 0 when every in-scope test passes; 1 on any failure or uncompilable group.
 %% Scope: JSON Schema 2020-12. Excluded groups are counted per reason:
-%%   - draft_specific: `compatibility` does not cover 2020
+%%   - draft_specific: `compatibility` does not cover 2020 (including "9999", the unreleased v1
+%%     dialect, as the suite's maintainers confirmed in json-schema-org/JSON-Schema-Test-Suite#1277)
 %%   - legacy: legacy keywords or forms in a group without `compatibility`
-%%   - upstream_issue: bare names in $dynamicRef (json-schema-org/JSON-Schema-Test-Suite#1277)
 %%   - regex, bignum, annotation_only, optional, proposal_or_vocab
 %% A group's `externalSchemas` documents are used when compiling that group.
 
@@ -34,7 +34,6 @@ main(_) ->
 %% Human-readable reason labels for excluded groups
 exclusion_label(draft_specific)  -> "Other drafts (compatibility excludes 2020-12)";
 exclusion_label(legacy)          -> "Legacy keywords (no compatibility field)";
-exclusion_label(upstream_issue)  -> "Upstream issue #1277 (bare $dynamicRef names)";
 exclusion_label(regex)           -> "ECMAScript-only regex syntax";
 exclusion_label(bignum)          -> "Bignum numbers";
 exclusion_label(annotation_only) -> "Content annotations";
@@ -117,33 +116,6 @@ legacy_key(<<"$schema">>, V) when is_binary(V) ->
   binary:match(V, <<"draft-0">>) =/= nomatch orelse binary:match(V, <<"2019-09">>) =/= nomatch;
 legacy_key(_, _) -> false.
 
-%% Groups excluded because the upstream test data disagrees with RFC 3986 or
-%% points at a fixture that does not exist in the 2020-12 remotes:
-%%   - bare names in $dynamicRef (e.g. "thingy", "node") treated as anchors; a
-%%     bare name is a document reference under RFC 3986 (upstream issue #1277)
-%% Matched by exact description, so other groups in these files still run.
-upstream_issue(Rel, Desc) ->
-  Bare = [<<"A $dynamicRef to a $dynamicAnchor in the same schema resource behaves like a normal $ref to an $anchor">>,
-          <<"A $dynamicRef resolves to the first $dynamicAnchor still in scope that is encountered when the schema is evaluated">>,
-          <<"A $dynamicRef with intermediate scopes that don't include a matching $dynamicAnchor does not affect dynamic scope resolution">>,
-          <<"An $anchor with the same name as a $dynamicAnchor is not used for dynamic scope resolution">>,
-          <<"after leaving a dynamic scope, it is not used by a $dynamicRef">>,
-          <<"$dynamicRef skips over intermediate resources - direct reference">>,
-          <<"$dynamicRef avoids the root of each schema, but scopes are still registered">>,
-          <<"A $dynamicRef that initially resolves to a schema with a matching $dynamicAnchor resolves to the first $dynamicAnchor in the dynamic scope">>,
-          %% bare names inside externalSchemas documents
-          <<"strict-tree schema, guards against misspelled properties">>,
-          <<"tests for implementation dynamic anchor and reference link">>,
-          <<"$ref and $dynamicAnchor are independent of order - $defs first">>,
-          <<"$ref and $dynamicAnchor are independent of order - $ref first">>,
-          <<"$ref to $dynamicRef finds detached $dynamicAnchor">>],
-  case {filename:basename(Rel), Desc} of
-    {"dynamicRef.json", D} -> lists:member(D, Bare);
-    {"unevaluatedItems.json", <<"unevaluatedItems with $dynamicRef">>} -> true;
-    {"unevaluatedProperties.json", <<"unevaluatedProperties with $dynamicRef">>} -> true;
-    _ -> false
-  end.
-
 %% --- runner ------------------------------------------------------------------
 
 run_file(File, Root, Acc) ->
@@ -171,8 +143,7 @@ run_group(Rel, #{<<"schema">> := Schema, <<"tests">> := Tests} = G, Acc) ->
     true -> none
   end,
   Reason2 = case Reason of none -> case legacy_schema(Schema) of true -> legacy; false -> none end; R -> R end,
-  Reason3 = case Reason2 of none -> case upstream_issue(Rel, Desc) of true -> upstream_issue; false -> none end; R2 -> R2 end,
-  case Reason3 of
+  case Reason2 of
     none ->
       exclude_nothing(Rel, Desc, Schema, Tests, G, Acc);
     Why ->
@@ -200,12 +171,13 @@ exclude_nothing(Rel, Desc, Schema, Tests, G, Acc) ->
 
 %% The suite's `compatibility` field lists the drafts a group applies to:
 %% comma-separated clauses, each "N" or "=N" (exact), "<=N" (N and earlier),
-%% or "9999" (all drafts). A group applies to 2020-12 when a clause covers 2020.
+%% or "9999" (the unreleased v1 dialect, which does not cover 2020-12). A group applies to 2020-12
+%% when a clause covers 2020.
 compat_includes_2020(Compat) ->
   lists:any(fun(Clause) -> clause_covers_2020(string:trim(Clause)) end,
             string:split(binary_to_list(Compat), ",", all)).
 
-clause_covers_2020("9999") -> true;
+clause_covers_2020("9999") -> false;
 clause_covers_2020("<=" ++ N) -> list_to_integer(N) >= 2020;
 clause_covers_2020("=" ++ N) -> list_to_integer(N) =:= 2020;
 clause_covers_2020(N) -> list_to_integer(N) =:= 2020.

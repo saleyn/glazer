@@ -40,13 +40,16 @@ struct BigIntT {
     return parse_decimal_string(env, begin, end);
   }
 
-  // Adapts std::string to the `push(char)` / `push(const char*, size_t)`
-  // interface expected by `encode`.
-  struct StringOut {
-    std::string str;
-    void push(char c)                  { str.push_back(c); }
-    void push(const char* s, size_t n) { str.append(s, n); }
-  };
+  // Bit length of |term| (0 for zero), decimal digit count (1 for zero), and an
+  // upper bound on the digit count. Each returns false if `term` is not an
+  // integer. Integers that fit in 64 bits convert in constant time. Larger
+  // integers go through term_to_external and parse_external, which take time
+  // linear in their size. decimal_digits() also builds powers of ten, which
+  // costs more than the conversion. upper_decimal_digits() adds only constant
+  // work on top of the conversion.
+  static bool bit_length(Env* env, Term term, size_t& out);
+  static bool decimal_digits(Env* env, Term term, size_t& out);
+  static bool upper_decimal_digits(Env* env, Term term, size_t& out);
 
   // Write the decimal representation of an integer term to `out` (anything
   // with `push(char)` / `push(const char*, size_t)`), handling the int64,
@@ -138,7 +141,7 @@ private:
       uint32_t chunk = 0, mul = 1;
       for (size_t i = 0; i < remaining; ++i) {
         chunk = chunk * 10 + (ptr[i] - '0');
-        mul *= 10;
+        mul  *= 10;
       }
       mul_add(limbs, mul, chunk);
     }
@@ -318,6 +321,45 @@ struct BigNum {
   const IntVec& mag()            const { return m_mag;      }
   bool          is_zero()        const { return m_mag.empty(); }
 
+  // Number of bits in |x|. The top limb has no high zero limbs above it, so it is nonzero.
+  size_t bit_length() const {
+    return m_mag.empty() ? 0 : (m_mag.size() - 1) * 32 + size_t(32 - __builtin_clz(m_mag.back()));
+  }
+
+  // Upper bound on the decimal digits in |x| in O(1), from the bit length. |x| < 2^bits
+  // gives log10|x| < bits * log10(2), so digits <= floor(bits * log10(2)) + 1. The constant
+  // 0.3010299957 is just above log10(2), so the bound is exact or one digit high for any
+  // bit length below about 2e10.
+  size_t upper_decimal_digits() const {
+    return size_t(double(bit_length()) * 0.3010299957) + 1;
+  }
+
+  // Number of decimal digits in |x|, 1 for zero. 2^(bits-1) <= |x| is at least 10^k with
+  // k = floor((bits-1) * log10(2)), so the estimate is at most one digit low. Comparing
+  // with powers of ten settles it in both directions.
+  size_t decimal_digits() const {
+    if (m_mag.empty()) return 1;
+    size_t d = size_t(double(bit_length() - 1) * 0.30102999566398120) + 1;
+    while (compare_magnitude(m_mag, pow10_mag(d)) >= 0) ++d;
+    while (d > 1 && compare_magnitude(m_mag, pow10_mag(d - 1)) < 0) --d;
+    return d;
+  }
+
+  // 10^k as a magnitude.
+  static IntVec pow10_mag(size_t k) {
+    IntVec r{1};
+    for (size_t i = 0; i < k; ++i) {
+      uint64_t carry = 0;
+      for (auto& w : r) {
+        const uint64_t v = uint64_t(w) * 10 + carry;
+        w = static_cast<uint32_t>(v);
+        carry = v >> 32;
+      }
+      if (carry) r.push_back(static_cast<uint32_t>(carry));
+    }
+    return r;
+  }
+
   // Takes ownership of the limbs (no copy) and normalizes the result
   static BigNum from_magnitude(IntVec&& mag, bool negative) {
     BigNum r;
@@ -435,9 +477,9 @@ struct BigNum {
     BigNum bt;
     from_integral_double(t, bt);
     int c = compare(a, bt);
-    if (c != 0) return c;
-    if (d > t) return -1;   // a equals the whole part of d, and d has a positive fraction
-    if (d < t) return 1;
+    if (c != 0) return  c;
+    if (d > t)  return -1;   // a equals the whole part of d, and d has a positive fraction
+    if (d < t)  return  1;
     return 0;
   }
 
@@ -525,5 +567,32 @@ private:
     return true;
   }
 };
+
+template <class B>
+inline bool BigIntT<B>::bit_length(Env* env, Term term, size_t& out)
+{
+  BigNum n;
+  if (!BigNum::from_term<B>(env, term, n)) return false;
+  out = n.bit_length();
+  return true;
+}
+
+template <class B>
+inline bool BigIntT<B>::decimal_digits(Env* env, Term term, size_t& out)
+{
+  BigNum n;
+  if (!BigNum::from_term<B>(env, term, n)) return false;
+  out = n.decimal_digits();
+  return true;
+}
+
+template <class B>
+inline bool BigIntT<B>::upper_decimal_digits(Env* env, Term term, size_t& out)
+{
+  BigNum n;
+  if (!BigNum::from_term<B>(env, term, n)) return false;
+  out = n.upper_decimal_digits();
+  return true;
+}
 
 } // namespace glz

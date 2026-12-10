@@ -14,6 +14,7 @@
 #include <cstring>
 
 #include "direct_parser.hpp"
+#include "simd_neon.hpp"
 #include "utf8_tight.hpp"
 
 namespace nb = nanobind;
@@ -50,7 +51,41 @@ private:
   static constexpr size_t s_SLOTS = 1024;
   static inline KeyEntry s_slots[s_SLOTS];  // zero-initialized: no entries yet
 
-#if defined(__SSE2__)
+#if defined(__ARM_NEON) || defined(__ARM_NEON__)
+  // Keys of at most 16 bytes are compared and hashed as one NEON vector, as in the SSE2
+  // path below.
+  static uint8x16_t short_key(const unsigned char* p, size_t n) {
+    alignas(16) static const unsigned char s_masks[32] = {
+        0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+        0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0};
+    if (can_read16(p))
+      return vandq_u8(vld1q_u8(p), vld1q_u8(s_masks + 16 - n));
+    alignas(16) unsigned char tmp[16] = {};
+    std::memcpy(tmp, p, n);
+    return vld1q_u8(tmp);
+  }
+
+  static size_t hash_short(const unsigned char* p, size_t n) {
+    constexpr uint64_t mul = 0xFF51AFD7ED558CCDull;
+    const uint64x2_t v = vreinterpretq_u64_u8(short_key(p, n));
+    const uint64_t lo = vgetq_lane_u64(v, 0);
+    const uint64_t hi = vgetq_lane_u64(v, 1);
+    uint64_t h = (0x9E3779B97F4A7C15ull ^ n ^ lo) * mul;
+    h ^= h >> 29;
+    h = (h ^ hi) * mul;
+    h ^= h >> 32;
+    return size_t(h);
+  }
+
+  static bool same_bytes(const KeyEntry& e, const unsigned char* p, size_t n) {
+    if (n <= 16) {
+      const uint64x2_t eq = vreinterpretq_u64_u8(
+          vceqq_u8(short_key(p, n), short_key(reinterpret_cast<const unsigned char*>(e.bytes), n)));
+      return (vgetq_lane_u64(eq, 0) & vgetq_lane_u64(eq, 1)) == ~uint64_t(0);
+    }
+    return std::memcmp(e.bytes, p, n) == 0;
+  }
+#elif defined(__SSE2__)
   // Keys of at most 16 bytes are compared and hashed as one vector: the bytes, zero
   // padded. That has no branch on the length, which varies from key to key.
   static __m128i short_key(const unsigned char* p, size_t n) {
@@ -95,7 +130,7 @@ private:
   // Hashes 8 bytes per step. Each step mixes the whole word, so every byte of the key
   // reaches the low bits that pick the slot.
   static size_t hash(const unsigned char* p, size_t n) {
-#if defined(__SSE2__)
+#if defined(__SSE2__) || defined(__ARM_NEON) || defined(__ARM_NEON__)
     if (n <= 16) return hash_short(p, n);
 #endif
     constexpr uint64_t mul = 0xFF51AFD7ED558CCDull;

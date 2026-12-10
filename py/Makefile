@@ -7,6 +7,8 @@
 #   make test             build, then run the unit tests in tests/
 #   make bench            build, run the Python benchmarks, write bench/results/COMPARISON.md
 #   make verify           build, check schema verdicts against jsonschema on mutated documents
+#   make test-jsts        run the JSON-Schema-Test-Suite (2020-12 subset) against the validator;
+#                         the first run fetches the suite at JSTS_COMMIT (needs network access)
 #   make pgo              profile-guided build: instrument, run bench/pgo_train.py, rebuild
 #   make package          sync the headers, then build the sdist and wheel in dist/ (cleared first)
 #   make clean            remove build/ and the module in OUT_DIR
@@ -48,9 +50,10 @@ else
 endif
 
 # Same optimisation flags as glazer's release build (c_src/Makefile, OPT_LEVEL O3), without
-# PGO unless asked. x86-64-v3 enables glazer's AVX2 scanners. Override with
-# GLAZER_MARCH=-march=x86-64-v2 for a build that must run on older CPUs.
-GLAZER_MARCH ?= -march=x86-64-v3 -mtune=generic
+# PGO unless asked. On x86-64, x86-64-v3 enables glazer's AVX2 scanners. On ARM (Apple
+# Silicon, Linux arm64) the flag is empty: NEON is always on for AArch64. Override with
+# GLAZER_MARCH=-march=x86-64-v2 for an x86 build that must run on older CPUs.
+GLAZER_MARCH ?= $(if $(filter x86_64 amd64,$(shell uname -m)),-march=x86-64-v3 -mtune=generic,)
 OPT      := -O3 -DNDEBUG $(GLAZER_MARCH) -finline-functions -fdata-sections -ffunction-sections -flto=auto -fno-fat-lto-objects $(PGO_OPT)
 # c_src/ and c_src/core/ are on the path, as in glazer's own build, so the core's includes
 # (and vendors/) resolve.
@@ -62,7 +65,7 @@ GLAZER_FILES := $(shell find $(GLAZER_SRC)/core -type f 2>/dev/null)
 OPT_STAMP    := $(BUILD)/.opt-pgo$(PGO)
 NB_INC       := -I$(NB_DIR)/include -I$(NB_DIR)/ext/robin_map/include -I$(PY_INC)
 
-.PHONY: all setup sync dist package test bench charts verify pgo clean
+.PHONY: all setup sync dist package test test-jsts bench charts verify pgo clean
 
 all: $(OUT_DIR)/glazer_py$(PY_EXT)
 
@@ -102,6 +105,21 @@ charts: bench
 
 verify: all
 	cd bench && "$(PYTHON)" verdict_check.py
+
+# Official JSON Schema test suite, pinned to the commit the Erlang package is tested against
+# (see the root Makefile). Kept out of `test`, because the first run needs network access.
+JSTS_REPO   := https://github.com/json-schema-org/JSON-Schema-Test-Suite.git
+JSTS_COMMIT := 38dea93
+JSTS_DIR    ?= ../_build/json-schema-test-suite
+
+test-jsts: all
+	@if [ ! -d "$(JSTS_DIR)/validation/tests" ]; then \
+	  command -v git >/dev/null 2>&1 || { echo "Error: git is required to fetch the JSON Schema test suite"; exit 1; }; \
+	  echo "===> Fetching JSON-Schema-Test-Suite $(JSTS_COMMIT) into $(JSTS_DIR)"; \
+	  git clone -q --filter=blob:none --no-checkout $(JSTS_REPO) "$(JSTS_DIR)" && \
+	  git -C "$(JSTS_DIR)" checkout -q $(JSTS_COMMIT) || { echo "Error: could not check out $(JSTS_COMMIT)"; exit 1; }; \
+	fi
+	JSTS_DIR="$(JSTS_DIR)" PYTHONPATH="$(CURDIR)" "$(PYTHON)" -m unittest discover -s tests -p 'test_json_schema_suite.py' -v
 
 # Profile-guided build. The profile lives in $(BUILD)/pgo; the training run is bench/pgo_train.py.
 pgo:

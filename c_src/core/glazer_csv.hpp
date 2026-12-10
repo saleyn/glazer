@@ -946,7 +946,7 @@ private:
       const char* q = find_byte(p, end, '"');
       m_out.push(p, q - p);    // bulk-copy bytes up to (not including) the quote
       if (q >= end) break;
-      m_out.push("\"\"", 2);   // double the embedded quote
+      m_out.push("\"\"");   // double the embedded quote
       p = q + 1;
     }
     m_out.push('"');
@@ -974,9 +974,9 @@ private:
         if (!B::get_double(m_env, term, &d)) [[unlikely]]
           return false;
         if (!std::isfinite(d)) [[unlikely]] {
-          if (std::isnan(d)) m_out.push("nan", 3);
-          else if (d < 0) m_out.push("-inf", 4);
-          else m_out.push("inf", 3);
+          if (std::isnan(d)) m_out.push("nan");
+          else if (d < 0) m_out.push("-inf");
+          else m_out.push("inf");
           return true;
         }
         char buf[32];

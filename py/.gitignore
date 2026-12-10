@@ -8,3 +8,4 @@ __pycache__/
 *.egg-info/
 /glazer/glazer_py*.so
 /glazer_native*.so
+/docs/_build/

@@ -1,0 +1,258 @@
+name: Release Python
+
+# Releases the glazer Python package when the version in py/pyproject.toml is newer than every
+# release on PyPI. It runs after a successful "Python package" build of a push to main, so only
+# reviewed code is released. Merging a pull request triggers it through the push.
+#
+# Steps, in order:
+#   detect      compares the version with PyPI and records the commit to release
+#   sdist,      build the source distribution and the wheels from that commit
+#   wheels
+#   create-tag  creates and pushes the tag py-X.Y.Z (environment: production)
+#   publish     uploads the artifacts to PyPI (environment: production)
+#   docs        asks Read the Docs to build the latest version of the documentation
+#
+# Secrets: RELEASE_PAT (pushes the tag), PYPI_API_TOKEN (PyPI), READTHEDOCS_TOKEN (Read the Docs).
+# Variable: READTHEDOCS_PROJECT (the project slug on readthedocs.org).
+
+on:
+  # Release only after the "Python package" workflow has finished on main.
+  workflow_run:
+    workflows: ["Python package"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:   # releases the commit it was started on; check the build status first
+
+permissions:
+  contents: read
+
+jobs:
+  detect:
+    name: Detect version increase
+    runs-on: ubuntu-latest
+    # Only a successful build of a push to main may release. Pull request builds are excluded,
+    # so unreviewed code cannot be tagged.
+    if: >
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_branch == 'main') ||
+      github.event_name == 'workflow_dispatch'
+    outputs:
+      publish: ${{ steps.check.outputs.publish }}
+      version: ${{ steps.check.outputs.version }}
+      commit:  ${{ steps.check.outputs.commit }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Release the commit that the successful build tested.
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@v6
+
+      - name: Compare the version with PyPI
+        id: check
+        run: |
+          set -euo pipefail
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          uv run --no-project --with packaging python - <<'PY'
+          import json, os, tomllib, urllib.error, urllib.request
+          from packaging.version import Version
+
+          local = tomllib.load(open("py/pyproject.toml", "rb"))["project"]["version"]
+          try:
+              with urllib.request.urlopen("https://pypi.org/pypi/glazer/json") as r:
+                  released = [Version(v) for v in json.load(r)["releases"]]
+          except urllib.error.HTTPError as e:
+              if e.code != 404:
+                  raise
+              released = []  # the project has no release yet
+          latest = max(released, default=None)
+          publish = latest is None or Version(local) > latest
+          print(f"local {local}, newest on PyPI {latest}, publish={publish}")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              out.write(f"version={local}\npublish={'true' if publish else 'false'}\n")
+          PY
+
+      - name: Summary
+        run: |
+          echo "### Python release detection" >> "$GITHUB_STEP_SUMMARY"
+          echo >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Version**: ${{ steps.check.outputs.version }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Publish**: ${{ steps.check.outputs.publish }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Commit**: ${{ steps.check.outputs.commit }}" >> "$GITHUB_STEP_SUMMARY"
+
+  sdist:
+    name: Source distribution
+    needs: detect
+    if: needs.detect.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.detect.outputs.commit }}
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@v6
+
+      # The sdist carries glazer's C++ headers, copied from ../c_src into py/glazer-src.
+      - name: Copy glazer headers
+        run: make -C py sync
+
+      - name: Build sdist
+        run: uv build py --sdist --out-dir py/dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: python-sdist
+          path: py/dist/*.tar.gz
+          retention-days: 7
+
+  wheels:
+    name: Wheels (${{ matrix.platform.name }})
+    needs: detect
+    if: needs.detect.outputs.publish == 'true'
+    runs-on: ${{ matrix.platform.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # Windows builds with LLVM clang++ (not MSVC): the core uses GCC builtins
+        # (__builtin_ctz and others), which clang++ provides and MSVC does not.
+        # cxx: the C++ standard the module is built with (CMake GLAZER_CXX_STANDARD).
+        # toolchain: the compiler family and major version; cxx_compiler: its C++ driver,
+        # which CMake uses (CMAKE_CXX_COMPILER). Linux builds use GNU 14 from gcc-toolset,
+        # installed by CIBW_BEFORE_ALL_LINUX; macOS builds use LLVM 20 from Homebrew; Windows
+        # builds use LLVM 20 from Chocolatey.
+        platform:
+          - { name: linux-x86_64,  runner: ubuntu-latest,    archs: x86_64,  cxx: 23,
+              toolchain: gnu-14,  cxx_compiler: /opt/rh/gcc-toolset-14/root/usr/bin/g++ }
+          - { name: linux-aarch64, runner: ubuntu-26.04-arm, archs: aarch64, cxx: 23,
+              toolchain: gnu-14,  cxx_compiler: /opt/rh/gcc-toolset-14/root/usr/bin/g++ }
+          # bin_dir: the LLVM 20 bin/ directory, which CIBW_ENVIRONMENT_MACOS puts first on PATH.
+          - { name: macos-arm64,   runner: macos-latest,     archs: arm64,   cxx: 23,
+              toolchain: llvm-20, cxx_compiler: /opt/homebrew/opt/llvm@20/bin/clang++,
+              bin_dir: /opt/homebrew/opt/llvm@20/bin }
+          - { name: macos-x86_64,  runner: macos-26-intel,   archs: x86_64,  cxx: 23,
+              toolchain: llvm-20, cxx_compiler: /usr/local/opt/llvm@20/bin/clang++,
+              bin_dir: /usr/local/opt/llvm@20/bin }
+          # The path has no spaces (8.3 short name), so it survives the space-separated
+          # CIBW_CONFIG_SETTINGS list.
+          - { name: windows-x86_64, runner: windows-latest,  archs: AMD64,   cxx: 23,
+              toolchain: llvm-20, cxx_compiler: C:/PROGRA~1/LLVM/bin/clang++.exe,
+              bin_dir: C:/PROGRA~1/LLVM/bin }
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.detect.outputs.commit }}
+          persist-credentials: false
+
+      - name: Copy glazer headers
+        run: make -C py sync
+
+      - name: Build and test wheels
+        uses: pypa/cibuildwheel@v3
+        env:
+          CIBW_BUILD: "cp314-*"
+          CIBW_ARCHS: ${{ matrix.platform.archs }}
+          # Installs the compiler named by the matrix, on the build host or in the manylinux image.
+          CIBW_BEFORE_ALL_LINUX: "yum install -y gcc-toolset-14-gcc-c++"
+          # Puts the GCC 14 toolset first on PATH (and its libraries on the loader path) in
+          # the manylinux build, as `scl enable` would, so the build and CMake use it.
+          CIBW_ENVIRONMENT_LINUX: >-
+            PATH="/opt/rh/gcc-toolset-14/root/usr/bin:$PATH"
+            LD_LIBRARY_PATH="/opt/rh/gcc-toolset-14/root/usr/lib64:/opt/rh/gcc-toolset-14/root/usr/lib"
+          # Puts the LLVM 20 bin/ directory first on PATH in the macOS build, so clang++ and the
+          # build use it, as the Linux entries do for GCC.
+          CIBW_ENVIRONMENT_MACOS: 'PATH="${{ matrix.platform.bin_dir }}:$PATH"'
+          # Installs LLVM 20 on the Windows runner; the path is the install location.
+          CIBW_BEFORE_ALL_WINDOWS: "choco install llvm --version 20.1.8 -y"
+          CIBW_ENVIRONMENT_WINDOWS: 'PATH="${{ matrix.platform.bin_dir }};$PATH"'
+          CIBW_BEFORE_ALL_MACOS: "brew install llvm@20"
+          CIBW_CONFIG_SETTINGS: >-
+            cmake.define.GLAZER_CXX_STANDARD=${{ matrix.platform.cxx }}
+            cmake.define.CMAKE_CXX_COMPILER=${{ matrix.platform.cxx_compiler }}
+          CIBW_TEST_COMMAND: "python -m unittest discover -s {project}/tests"
+        with:
+          package-dir: py
+          output-dir: wheelhouse
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: python-wheels-${{ matrix.platform.name }}
+          path: wheelhouse/*.whl
+          retention-days: 7
+
+  create-tag:
+    name: Create tag py-${{ needs.detect.outputs.version }}
+    needs: [detect, sdist, wheels]
+    if: needs.detect.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    # Waits for approval by the production environment's required reviewers.
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          # The checkout's own credential helper would win over RELEASE_PAT in the push URL
+          # below, so the push would authenticate as github-actions[bot] instead.
+          persist-credentials: false
+
+      - name: Create and push the tag
+        env:
+          RELEASE_PAT: ${{ secrets.RELEASE_PAT }}
+        run: |
+          set -euo pipefail
+          TAG="py-${{ needs.detect.outputs.version }}"
+          COMMIT="${{ needs.detect.outputs.commit }}"
+          REMOTE="https://x-access-token:${RELEASE_PAT}@github.com/${{ github.repository }}.git"
+
+          # A tag left by an earlier run is kept, so a retry after a failed publish can go on.
+          if git ls-remote --exit-code --tags "$REMOTE" "refs/tags/$TAG" >/dev/null; then
+            echo "Tag $TAG already exists, nothing to create"
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git tag "$TAG" "$COMMIT"
+          git push "$REMOTE" "refs/tags/$TAG"
+
+  publish:
+    name: Publish to PyPI
+    needs: [detect, sdist, wheels, create-tag]
+    if: needs.detect.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    # Waits for approval by the production environment's required reviewers.
+    environment:
+      name: production
+      url: https://pypi.org/project/glazer/
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: python-*
+          path: dist
+          merge-multiple: true
+
+      - name: Publish
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          user: __token__
+          password: ${{ secrets.PYPI_API_TOKEN }}
+          packages-dir: dist
+
+  docs:
+    name: Build documentation on Read the Docs
+    needs: publish   # skipped unless the package was published
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger a Read the Docs build
+        env:
+          RTD_TOKEN: ${{ secrets.READTHEDOCS_TOKEN }}
+          RTD_PROJECT: ${{ vars.READTHEDOCS_PROJECT }}
+        run: |
+          set -euo pipefail
+          # Builds the latest version, which Read the Docs follows from the default branch.
+          curl -fsS -X POST \
+            -H "Authorization: Token $RTD_TOKEN" \
+            "https://readthedocs.org/api/v3/projects/$RTD_PROJECT/versions/latest/builds/"
