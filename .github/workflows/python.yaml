@@ -180,6 +180,8 @@ jobs:
             git worktree add --orphan -b benchmark-charts "$wt"
           fi
           cp py/bench/results/charts/py-bench-*.svg "$wt"/
+          # The tables of the same run: Read the Docs copies them into the README when it builds.
+          cp py/bench/results/COMPARISON.md "$wt"/py-bench-tables.md
           cd "$wt"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

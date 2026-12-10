@@ -13,8 +13,8 @@ run-name: Python Tag and Release ${{ github.ref_name }} (${{ github.event_name }
 #   publish     uploads the artifacts to PyPI (environment: production)
 #   docs        asks Read the Docs to build the latest version of the documentation
 #
-# Secrets: RELEASE_PAT (pushes the tag), PYPI_API_TOKEN (PyPI), READTHEDOCS_TOKEN (Read the Docs).
-# Variable: READTHEDOCS_PROJECT (the project slug on readthedocs.org).
+# Secrets: RELEASE_PAT (pushes the tag), PYPI_API_TOKEN (PyPI), READ_THE_DOCS_API_KEY
+# (Read the Docs). The Read the Docs project slug is "glazer".
 
 on:
   # Release only after the "Python package" workflow has finished on main.
@@ -259,8 +259,8 @@ jobs:
     steps:
       - name: Trigger a Read the Docs build
         env:
-          RTD_TOKEN: ${{ secrets.READTHEDOCS_TOKEN }}
-          RTD_PROJECT: ${{ vars.READTHEDOCS_PROJECT }}
+          RTD_TOKEN:   ${{ secrets.READ_THE_DOCS_API_KEY }}
+          RTD_PROJECT: glazer
         run: |
           set -euo pipefail
           # Builds the latest version, which Read the Docs follows from the default branch.

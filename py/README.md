@@ -1,6 +1,10 @@
 # glazer for Python
 
-Source code: https://github.com/saleyn/glazer
+[![build](https://github.com/saleyn/glazer/actions/workflows/python.yaml/badge.svg)](https://github.com/saleyn/glazer/actions/workflows/python.yaml)
+[![Downloads](https://static.pepy.tech/badge/glazer)](https://pepy.tech/project/glazer)
+
+- [Source Code](https://github.com/saleyn/glazer)
+- [Documentation](https://glazer.readthedocs.io/en/latest)
 
 glazer is a fast JSON parser (decoder), encoder, reformatter and JSON Schema
 validator. The glazer project implements these for **Erlang**, **Elixir** and
@@ -23,7 +27,8 @@ Python values:
   package does; `refs` and `format_assertion` set the `$ref` documents and the
   `format` behaviour. See the documentation.
 
-**Full documentation:** the usage guide on Read the Docs has examples for every
+**Full documentation:** the usage guide on
+[Read the Docs](https://glazer.readthedocs.io/en/latest) has examples for every
 function, the UTF-8 rules, the schema options and the error cases. To
 build it locally, run `make -C docs html` in this directory.
 
@@ -204,15 +209,21 @@ means glazer is faster.
 
 ### Schema validation
 
+<!-- validation-begin -->
 | test | file | glazer-py | jsonschema | pydantic | fastjsonschema | Factor |
 |---|---|---|---|---|---|---|
-| validate | openrtb | 289.8 | 1.6 | 82.2 | 31.3 | 3.53x |
-| validate | small | 262.2 | 1.3 | 78.9 | 25.3 | 3.32x |
-| validate | twitter | 2,500.8 | 15.8 | 365.1 | 262.2 | 6.85x |
+| validate | esad | 1,588.1 | 9.9 | 432.1 | 191.0 | 3.68x |
+| validate | openrtb | 545.9 | 2.5 | 138.4 | 49.4 | 3.94x |
+| validate | small | 503.1 | 2.2 | 127.4 | 43.3 | 3.95x |
+| validate | twitter | 4,374.8 | 23.9 | 823.8 | 454.0 | 5.31x |
+| validate | twitter2 | 2,296.6 | 12.1 | 399.8 | 262.6 | 5.74x |
 |---|---|---|---|---|---|---|
-| val_bytes | openrtb | 185.4 | - | 54.4 | - | 3.40x |
-| val_bytes | small | 136.1 | - | 58.7 | - | 2.32x |
-| val_bytes | twitter | 424.0 | - | 160.8 | - | 2.64x |
+| val_bytes | esad | 793.6 | - | 266.4 | - | 2.98x |
+| val_bytes | openrtb | 334.1 | - | 94.9 | - | 3.52x |
+| val_bytes | small | 219.1 | - | 85.7 | - | 2.56x |
+| val_bytes | twitter | 880.3 | - | 310.8 | - | 2.83x |
+| val_bytes | twitter2 | 651.6 | - | 199.4 | - | 3.27x |
+<!-- validation-end -->
 
 `validate` checks a decoded object against the schema. `val_bytes` decodes JSON
 text and validates it in one call. `-` means the library has no such operation.
@@ -220,19 +231,21 @@ pydantic validates with hand-written models that mirror each schema.
 
 ### Encode and decode
 
+<!-- parser-begin -->
 | test | file | glazer-py | orjson | msgspec | ssrjson | Factor |
 |---|---|---|---|---|---|---|
-| encode | esad | 785.3 | 863.7 | 490.8 | 745.6 | 0.91x |
-| encode | openrtb | 428.8 | 441.6 | 296.4 | 562.7 | 0.76x |
-| encode | small | 302.5 | 312.4 | 211.9 | 321.3 | 0.94x |
-| encode | twitter | 1,327.3 | 1,071.3 | 852.3 | 1,494.5 | 0.89x |
-| encode | twitter2 | 778.6 | 699.0 | 566.6 | 1,066.3 | 0.73x |
+| encode | esad | 1,424.5 | 1,538.8 | 874.3 | 1,651.2 | 0.86x |
+| encode | openrtb | 777.9 | 765.9 | 484.1 | 943.6 | 0.82x |
+| encode | small | 476.5 | 446.2 | 329.2 | 453.0 | 1.05x |
+| encode | twitter | 2,457.7 | 2,138.8 | 1,548.6 | 3,094.6 | 0.79x |
+| encode | twitter2 | 1,570.3 | 1,401.8 | 1,080.0 | 1,929.8 | 0.81x |
 |---|---|---|---|---|---|---|
-| decode | esad | 264.4 | 253.7 | 241.9 | 319.2 | 0.83x |
-| decode | openrtb | 143.4 | 130.5 | 127.7 | 165.3 | 0.87x |
-| decode | small | 127.8 | 118.3 | 143.3 | 151.8 | 0.84x |
-| decode | twitter | 217.3 | 253.4 | 188.1 | 259.3 | 0.84x |
-| decode | twitter2 | 146.8 | 163.1 | 150.5 | 184.9 | 0.79x |
+| decode | esad | 450.3 | 397.1 | 406.5 | 502.9 | 0.90x |
+| decode | openrtb | 245.7 | 226.2 | 248.3 | 279.5 | 0.88x |
+| decode | small | 210.0 | 180.7 | 191.2 | 239.2 | 0.88x |
+| decode | twitter | 427.9 | 460.8 | 368.8 | 482.0 | 0.89x |
+| decode | twitter2 | 316.3 | 333.0 | 309.4 | 343.4 | 0.92x |
+<!-- parser-end -->
 
 The corpora are `small` (140 bytes), `esad` (1.3 KB), `openrtb` (1.2 KB),
 `twitter` (617 KiB) and `twitter2` (758 KiB), in `bench/corpus/`.

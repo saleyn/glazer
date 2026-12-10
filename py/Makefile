@@ -15,7 +15,9 @@
 #   make sync             copy glazer's c_src/ into glazer-src/ (for the source distribution)
 #   make dist             build the sdist and wheel in dist/ (without clearing dist/)
 #   make charts           write the SVG charts of the latest benchmark results
+#   make readme-tables    copy the benchmark tables into README.md (README_RESULTS=COMPARISON.md)
 #   make help             print this list
+#   make publish-docs     ask Read the Docs to rebuild the docs (needs READ_THE_DOCS_API_KEY)
 #   make clean            remove build/ and the module in OUT_DIR
 #
 # Variables:
@@ -70,7 +72,7 @@ GLAZER_FILES := $(shell find $(GLAZER_SRC)/core -type f 2>/dev/null)
 OPT_STAMP    := $(BUILD)/.opt-pgo$(PGO)
 NB_INC       := -I$(NB_DIR)/include -I$(NB_DIR)/ext/robin_map/include -I$(PY_INC)
 
-.PHONY: all help setup sync sync-version dist package test test-jsts bench charts verify pgo clean
+.PHONY: all help setup sync sync-version dist package publish-docs test test-jsts bench charts readme-tables verify pgo clean
 
 all: $(OUT_DIR)/glazer_py$(PY_EXT)
 
@@ -110,6 +112,17 @@ package: sync
 	uv build --out-dir dist
 	@ls -1 dist
 
+# Asks Read the Docs to rebuild the docs of the latest version, which follows the default
+# branch (main). Nothing is uploaded: the docs are built from what is on GitHub. Needs
+# READ_THE_DOCS_API_KEY in the environment, the same token as the release workflow's secret.
+RTD_PROJECT ?= glazer
+
+publish-docs:
+	@test -n "$$READ_THE_DOCS_API_KEY" || { echo "publish-docs: set READ_THE_DOCS_API_KEY" >&2; exit 1; }
+	curl -fsS -X POST -H "Authorization: Token $$READ_THE_DOCS_API_KEY" \
+	  "https://readthedocs.org/api/v3/projects/$(RTD_PROJECT)/versions/latest/builds/"
+	@echo
+
 test: all
 	PYTHONPATH="$(CURDIR)" "$(PYTHON)" -m unittest discover -s tests -v
 
@@ -121,6 +134,12 @@ bench: all
 # SVG charts of the latest results, written to bench/results/charts/.
 charts: bench
 	cd bench && "$(PYTHON)" gen_charts.py
+
+# Copies the tables of a COMPARISON.md into the marked sections of README.md. Defaults to
+# the local bench run; pass README_RESULTS=path to use another run, such as a CI artifact.
+README_RESULTS ?= bench/results/COMPARISON.md
+readme-tables:
+	"$(PYTHON)" bench/readme_tables.py "$(README_RESULTS)" README.md
 
 verify: all
 	cd bench && "$(PYTHON)" verdict_check.py

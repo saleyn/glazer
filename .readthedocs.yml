@@ -5,6 +5,13 @@ build:
   os: ubuntu-24.04
   tools:
     python: "3.13"
+  jobs:
+    pre_build:
+      # The benchmark tables in py/README.md come from the latest benchmark run on main,
+      # the same run that published the charts (see .github/workflows/python.yaml).
+      - mkdir -p py/bench/results
+      - curl -fsSL https://raw.githubusercontent.com/saleyn/glazer/benchmark-charts/py-bench-tables.md -o py/bench/results/COMPARISON.md
+      - python3 py/bench/readme_tables.py py/bench/results/COMPARISON.md py/README.md
 
 sphinx:
   configuration: py/docs/conf.py
