@@ -4,6 +4,10 @@ project(glazer_py LANGUAGES CXX)
 find_package(Python 3.14 COMPONENTS Interpreter Development.Module REQUIRED)
 find_package(nanobind CONFIG REQUIRED)
 
+# C++ standard for the module. The wheel workflow sets it per platform, through the cxx field
+# of its matrix (cmake.define.GLAZER_CXX_STANDARD in CIBW_CONFIG_SETTINGS).
+set(GLAZER_CXX_STANDARD 23 CACHE STRING "C++ standard for the module (20, 23 or 26)")
+
 # Target CPU for the module. x86-64-v2 runs on any x86-64 CPU from about 2009 on. The AVX2
 # scanners need x86-64-v3: build with -DGLAZER_MARCH=x86-64-v3 for a machine that has AVX2.
 set(GLAZER_MARCH "x86-64-v2" CACHE STRING "-march value for the module")
@@ -23,7 +27,7 @@ else()
 endif()
 
 nanobind_add_module(glazer_py glazer_native.cpp)
-set_target_properties(glazer_py PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)
+set_target_properties(glazer_py PROPERTIES CXX_STANDARD ${GLAZER_CXX_STANDARD} CXX_STANDARD_REQUIRED ON)
 target_include_directories(glazer_py PRIVATE "${GLAZER_DIR}" "${GLAZER_DIR}/core")
 target_compile_options(glazer_py PRIVATE -Wall -Wno-unused-function)
 # -march names an x86-64 level. ARM and MSVC builds do not take it.

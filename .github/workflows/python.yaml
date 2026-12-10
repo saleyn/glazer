@@ -47,13 +47,30 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Windows is not listed: the core uses GCC builtins (__builtin_ctz and others) that
-        # MSVC does not provide, so it needs a port first.
+        # Windows builds with LLVM clang++ (not MSVC): the core uses GCC builtins
+        # (__builtin_ctz and others), which clang++ provides and MSVC does not.
+        # cxx: the C++ standard the module is built with (CMake GLAZER_CXX_STANDARD).
+        # toolchain: the compiler family and major version; cxx_compiler: its C++ driver,
+        # which CMake uses (CMAKE_CXX_COMPILER). Linux builds use GNU 14 from gcc-toolset,
+        # installed by CIBW_BEFORE_ALL_LINUX; macOS builds use LLVM 20 from Homebrew; Windows
+        # builds use LLVM 20 from Chocolatey.
         platform:
-          - { name: linux-x86_64,  runner: ubuntu-latest,    archs: x86_64 }
-          - { name: linux-aarch64, runner: ubuntu-26.04-arm, archs: aarch64 }
-          - { name: macos-arm64,   runner: macos-latest,     archs: arm64 }
-          - { name: macos-x86_64,  runner: macos-26-intel,   archs: x86_64 }
+          - { name: linux-x86_64,  runner: ubuntu-latest,    archs: x86_64,  cxx: 23,
+              toolchain: gnu-14,  cxx_compiler: /opt/rh/gcc-toolset-14/root/usr/bin/g++ }
+          - { name: linux-aarch64, runner: ubuntu-26.04-arm, archs: aarch64, cxx: 23,
+              toolchain: gnu-14,  cxx_compiler: /opt/rh/gcc-toolset-14/root/usr/bin/g++ }
+          # bin_dir: the LLVM 20 bin/ directory, which CIBW_ENVIRONMENT_MACOS puts first on PATH.
+          - { name: macos-arm64,   runner: macos-latest,     archs: arm64,   cxx: 23,
+              toolchain: llvm-20, cxx_compiler: /opt/homebrew/opt/llvm@20/bin/clang++,
+              bin_dir: /opt/homebrew/opt/llvm@20/bin }
+          - { name: macos-x86_64,  runner: macos-26-intel,   archs: x86_64,  cxx: 23,
+              toolchain: llvm-20, cxx_compiler: /usr/local/opt/llvm@20/bin/clang++,
+              bin_dir: /usr/local/opt/llvm@20/bin }
+          # The path has no spaces (8.3 short name), so it survives the space-separated
+          # CIBW_CONFIG_SETTINGS list.
+          - { name: windows-x86_64, runner: windows-latest,  archs: AMD64,   cxx: 23,
+              toolchain: llvm-20, cxx_compiler: C:/PROGRA~1/LLVM/bin/clang++.exe,
+              bin_dir: C:/PROGRA~1/LLVM/bin }
     steps:
       - uses: actions/checkout@v4
 
@@ -65,6 +82,23 @@ jobs:
         env:
           CIBW_BUILD: "cp314-*"
           CIBW_ARCHS: ${{ matrix.platform.archs }}
+          # Installs the compiler named by the matrix, on the build host or in the manylinux image.
+          CIBW_BEFORE_ALL_LINUX: "yum install -y gcc-toolset-14-gcc-c++"
+          # Puts the GCC 14 toolset first on PATH (and its libraries on the loader path) in
+          # the manylinux build, as `scl enable` would, so the build and CMake use it.
+          CIBW_ENVIRONMENT_LINUX: >-
+            PATH="/opt/rh/gcc-toolset-14/root/usr/bin:$PATH"
+            LD_LIBRARY_PATH="/opt/rh/gcc-toolset-14/root/usr/lib64:/opt/rh/gcc-toolset-14/root/usr/lib"
+          # Puts the LLVM 20 bin/ directory first on PATH in the macOS build, so clang++ and the
+          # build use it, as the Linux entries do for GCC.
+          CIBW_ENVIRONMENT_MACOS: 'PATH="${{ matrix.platform.bin_dir }}:$PATH"'
+          # Installs LLVM 20 on the Windows runner; the path is the install location.
+          CIBW_BEFORE_ALL_WINDOWS: "choco install llvm --version 20.1.8 -y"
+          CIBW_ENVIRONMENT_WINDOWS: 'PATH="${{ matrix.platform.bin_dir }};$PATH"'
+          CIBW_BEFORE_ALL_MACOS: "brew install llvm@20"
+          CIBW_CONFIG_SETTINGS: >-
+            cmake.define.GLAZER_CXX_STANDARD=${{ matrix.platform.cxx }}
+            cmake.define.CMAKE_CXX_COMPILER=${{ matrix.platform.cxx_compiler }}
           CIBW_TEST_COMMAND: "python -m unittest discover -s {project}/tests"
         with:
           package-dir: py
