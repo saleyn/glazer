@@ -18,8 +18,12 @@ It also has **jq-style filters** for JSON (`query/2,3`, see [jq filter support](
 and **JSON Schema 2020-12 validation** for JSON and YAML documents, with a schema registry
 (see [JSON Schema validation](#json-schema-validation)).
 
-Erlang/Elixir documentation: [see hexdocs](https://glazer.hexdocs.pm/).
-Python documentation: [see Read the Docs](https://glazer.readthedocs.io/en/latest/).
+This repository hosts `glazer` implementations for Erlang/Elixir and for Python.
+The two are independent, except that both reuse parts of the C++ core.
+
+- [Erlang/Elixir documentation](https://glazer.hexdocs.pm/)
+- [Python package implementation](py/README.md)
+- [Python documentation](https://glazer.readthedocs.io/en/latest/)
 
 ## Table of contents
 
