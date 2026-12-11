@@ -4,30 +4,30 @@ encode/decode
 
 | test | file | glazer-py | orjson | msgspec | ssrjson | Factor |
 |---|---|---|---|---|---|---|
-| encode | esad | 1,595.1 | 2,092.1 | 1,047.6 | 2,067.9 | 0.76x |
-| encode | openrtb | 983.1 | 1,045.9 | 621.4 | 1,160.1 | 0.85x |
-| encode | small | 630.6 | 586.4 | 428.5 | 653.4 | 0.97x |
-| encode | twitter | 3,252.2 | 3,420.2 | 1,887.7 | 4,073.1 | 0.80x |
-| encode | twitter2 | 2,010.0 | 2,153.2 | 1,263.9 | 2,443.6 | 0.82x |
+| encode | esad | 2,259.0 | 2,517.0 | 1,202.0 | 2,622.2 | 0.86x |
+| encode | openrtb | 1,222.7 | 1,287.5 | 749.3 | 1,513.5 | 0.81x |
+| encode | small | 777.1 | 799.1 | 557.6 | 812.0 | 0.96x |
+| encode | twitter | 3,221.3 | 3,770.6 | 2,208.4 | 4,619.8 | 0.70x |
+| encode | twitter2 | 2,027.7 | 2,124.3 | 1,408.9 | 2,471.4 | 0.82x |
 |---|---|---|---|---|---|---|
-| decode | esad | 560.9 | 502.3 | 539.9 | 663.7 | 0.85x |
-| decode | openrtb | 311.0 | 290.6 | 315.4 | 349.2 | 0.89x |
-| decode | small | 291.0 | 225.7 | 289.6 | 293.9 | 0.99x |
-| decode | twitter | 554.5 | 579.5 | 478.4 | 590.9 | 0.94x |
-| decode | twitter2 | 388.2 | 419.6 | 382.2 | 431.2 | 0.90x |
+| decode | esad | 740.3 | 598.8 | 608.8 | 761.7 | 0.97x |
+| decode | openrtb | 386.4 | 354.3 | 371.6 | 411.2 | 0.94x |
+| decode | small | 319.7 | 306.6 | 326.8 | 343.5 | 0.93x |
+| decode | twitter | 626.9 | 640.6 | 528.6 | 615.1 | 0.98x |
+| decode | twitter2 | 454.6 | 458.8 | 439.2 | 434.0 | 0.99x |
 
 validate/validate_bytes
 
 | test | file | glazer-py | jsonschema | pydantic | fastjsonschema | Factor |
 |---|---|---|---|---|---|---|
-| validate | esad | 2,070.7 | 13.5 | 539.6 | 254.3 | 3.84x |
-| validate | openrtb | 674.6 | 3.5 | 172.2 | 68.4 | 3.92x |
-| validate | small | 658.0 | 3.0 | 161.5 | 60.3 | 4.07x |
-| validate | twitter | 6,154.8 | 32.0 | 1,093.8 | 593.5 | 5.63x |
-| validate | twitter2 | 2,972.6 | 16.4 | 508.9 | 343.4 | 5.84x |
+| validate | esad | 2,411.3 | 16.0 | 714.8 | 304.1 | 3.37x |
+| validate | openrtb | 808.8 | 4.1 | 204.1 | 81.4 | 3.96x |
+| validate | small | 679.8 | 3.6 | 203.5 | 66.0 | 3.34x |
+| validate | twitter | 7,315.1 | 39.7 | 1,352.0 | 712.1 | 5.41x |
+| validate | twitter2 | 3,679.5 | 20.2 | 651.8 | 401.8 | 5.65x |
 |---|---|---|---|---|---|---|
-| val_bytes | esad | 1,061.0 | - | 321.1 | - | 3.30x |
-| val_bytes | openrtb | 456.2 | - | 118.1 | - | 3.86x |
-| val_bytes | small | 315.9 | - | 106.7 | - | 2.96x |
-| val_bytes | twitter | 1,217.8 | - | 403.7 | - | 3.02x |
-| val_bytes | twitter2 | 890.9 | - | 248.5 | - | 3.59x |
+| val_bytes | esad | 1,094.4 | - | 388.2 | - | 2.82x |
+| val_bytes | openrtb | 493.6 | - | 130.7 | - | 3.78x |
+| val_bytes | small | 324.6 | - | 135.2 | - | 2.40x |
+| val_bytes | twitter | 1,252.1 | - | 426.9 | - | 2.93x |
+| val_bytes | twitter2 | 992.0 | - | 262.8 | - | 3.77x |
