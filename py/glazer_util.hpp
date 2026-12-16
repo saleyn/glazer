@@ -1,14 +1,22 @@
 // vim:ts=2:sw=2:et
 //-----------------------------------------------------------------------------
-// NEON helpers for the direct_* vector scans (AArch64: Apple Silicon, Linux arm64).
+// Helpers shared by the direct_* vector scans: page-safe reads, and the NEON
+// byte-mask on AArch64 (Apple Silicon, Linux arm64).
 //-----------------------------------------------------------------------------
-#ifndef GLAZER_PY_SIMD_NEON_HPP
-#define GLAZER_PY_SIMD_NEON_HPP
+#pragma once
+
+#include <cstdint>
+
+// Whether 16 bytes from p can be read without leaving p's 4 KiB page, so that a load
+// there cannot fault. Scans use it to read a short tail with one vector load and mask
+// the bytes past the end, instead of branching on the tail's length.
+inline bool can_read16(const void* p) {
+  return (reinterpret_cast<uintptr_t>(p) & 4095u) <= 4096u - 16u;
+}
 
 #if defined(__ARM_NEON) || defined(__ARM_NEON__)
 
 #include <arm_neon.h>
-#include <cstdint>
 
 // Bit i of the result is set when byte i of v is nonzero. v holds comparison results
 // (0x00 or 0xFF per lane), so this matches _mm_movemask_epi8 on SSE2.
@@ -22,4 +30,3 @@ inline unsigned neon_mask16(uint8x16_t v) {
 }
 
 #endif  // NEON
-#endif  // GLAZER_PY_SIMD_NEON_HPP

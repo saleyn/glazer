@@ -133,8 +133,7 @@ defmodule Glazer.MixProject do
         :"Elixir.Glazer.JSON.Encoder.NaiveDateTime",
         :"Elixir.Glazer.JSON.Encoder.Time",
         :"Elixir.Glazer.JSON.Encoder.DeriveHelper",
-        :"Elixir.Jason.Encoder",
-        :"Elixir.Jason.Encoder.Any"
+        :"Elixir.Glazer.JSON.JasonEncoder"
       ]
     ]
   end

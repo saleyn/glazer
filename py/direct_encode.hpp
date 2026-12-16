@@ -11,8 +11,7 @@
 #include <nanobind/nanobind.h>
 
 #include "glazer_json.hpp"
-#include "page_read.hpp"
-#include "simd_neon.hpp"
+#include "glazer_util.hpp"
 #include "vendors/glazer_ftoa.hpp"  // shortest round-trip doubles, as repr gives
 #include "vendors/glazer_ltoa.hpp"  // integer text
 

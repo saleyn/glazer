@@ -15,6 +15,8 @@
 // loads_direct, dumps_direct, compile_direct_schema and DirectSchema are
 // one-pass paths that build no terms (see direct_*.hpp).
 //-----------------------------------------------------------------------------
+#pragma once
+
 #include <nanobind/nanobind.h>
 
 #include <memory>

@@ -20,10 +20,10 @@
 #include <Python.h>
 
 #if defined(__SSE2__)
-#    include <emmintrin.h>
+#  include <emmintrin.h>
 #endif
 #if defined(__SSSE3__)
-#    include <tmmintrin.h>
+#  include <tmmintrin.h>
 #endif
 
 namespace direct {

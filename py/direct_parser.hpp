@@ -20,7 +20,7 @@
 #include <string_view>
 #include <vector>
 
-#include "page_read.hpp"
+#include "glazer_util.hpp"
 #include "vendors/glazer_atof.hpp"  // glz::fp::from_chars, glazer's float parser
 
 #if defined(__AVX2__)
@@ -28,7 +28,6 @@
 #elif defined(__SSE2__)
 #include <emmintrin.h>
 #endif
-#include "simd_neon.hpp"
 
 
 namespace direct {
@@ -164,8 +163,8 @@ protected:
   const unsigned char* m_p;
   const unsigned char* m_end;
 
-  // nanobind maps std::invalid_argument to ValueError, so the binding raises the same
-  // exception without the parser depending on Python.
+  // nanobind maps std::invalid_argument to ValueError, so the binding raises
+  // the same exception without the parser depending on Python.
   [[noreturn]] void fail(const char* msg) {
     std::string m = std::string(msg) + " at offset " + std::to_string(m_p - m_beg);
     throw std::invalid_argument(m);
@@ -275,7 +274,8 @@ protected:
     }
     buf.assign(reinterpret_cast<const char*>(start), size_t(m_p - start));
     for (;;) {
-      // Copy the plain run up to the next quote, backslash or control byte in one step.
+      // Copy the plain run up to the next quote, backslash or control byte in
+      // one step.
       const unsigned char* run = m_p;
       m_p = find_string_special(m_p, m_end);
       buf.append(reinterpret_cast<const char*>(run), size_t(m_p - run));
@@ -316,10 +316,11 @@ protected:
     return buf;
   }
 
-  // Scans the number token at m_p and advances past it. Sets is_float when the token
-  // has a fraction or exponent. Returns the token's bytes. When acc and digits are
-  // given, the integer part's value and digit count are recorded during the scan,
-  // as glazer's parse_number does, so the caller does not read the digits again.
+  // Scans the number token at m_p and advances past it. Sets is_float when the
+  // token has a fraction or exponent. Returns the token's bytes. When acc and
+  // digits are given, the integer part's value and digit count are recorded
+  // during the scan, as glazer's parse_number does, so the caller does not read
+  // the digits again.
   std::string_view scan_number(bool& is_float, uint64_t* acc = nullptr, size_t* digits = nullptr) {
     const unsigned char* start = m_p;
     if (*m_p == '-') ++m_p;
@@ -355,13 +356,13 @@ protected:
   }
 };
 
-// Decodes JSON in one pass, building each value with Sink. The Python binding uses
-// Parser (PySink). A sink that keeps nothing measures the scanner alone.
+// Decodes JSON in one pass, building each value with Sink. The Python binding
+// uses Parser (PySink). A sink that keeps nothing measures the scanner alone.
 //
-// Containers collect their items in m_scratch, from the container's base index, and
-// the sink builds the container from them when it closes. A nested container pushes
-// above the items its parent is collecting and pops back to its own base, so the
-// parent's items stay in place.
+// Containers collect their items in m_scratch, from the container's base index,
+// and the sink builds the container from them when it closes. A nested
+// container pushes above the items its parent is collecting and pops back to
+// its own base, so the parent's items stay in place.
 template <class Sink>
 struct [[gnu::visibility("hidden")]] ParserT : public Cursor {
   using Value = typename Sink::Value;
@@ -369,8 +370,8 @@ struct [[gnu::visibility("hidden")]] ParserT : public Cursor {
   ParserT(const unsigned char* data, size_t size, Sink sink = Sink())
       : Cursor(data, data, data + size), m_sink(sink) {}
 
-  // Starts at `cur` inside a larger buffer that runs to `end`, for a value embedded
-  // in a document (see position()).
+  // Starts at `cur` inside a larger buffer that runs to `end`, for a value
+  // embedded in a document (see position()).
   ParserT(const unsigned char* beg, const unsigned char* cur, const unsigned char* end,
           Sink sink = Sink())
       : Cursor(beg, cur, end), m_sink(sink) {}
@@ -383,8 +384,8 @@ struct [[gnu::visibility("hidden")]] ParserT : public Cursor {
     return v;
   }
 
-  // Parses one value and stops after it. Used for subtrees that need full object
-  // checks, such as enum comparisons.
+  // Parses one value and stops after it. Used for subtrees that need full
+  // object checks, such as enum comparisons.
   Value parse_one() { return value(0); }
 
   // Where the last parse stopped.
@@ -449,9 +450,10 @@ private:
     }
   }
 
-  // A sink with s_collect builds each container when it closes, from the items this
-  // parser collected in m_scratch. Otherwise the sink appends to the container as the
-  // items arrive, which is cheaper for sinks that can do that (Python lists and dicts).
+  // A sink with s_collect builds each container when it closes, from the items
+  // this parser collected in m_scratch. Otherwise the sink appends to the
+  // container as the items arrive, which is cheaper for sinks that can do that
+  // (Python lists and dicts).
   Value init_list() {
     if constexpr (Sink::s_collect)
       return Value();
@@ -502,8 +504,8 @@ private:
       return dict;
   }
 
-  // Object keys: short keys with no escapes go to the sink's key path (the Python sink
-  // uses the process-wide key cache).
+  // Object keys: short keys with no escapes go to the sink's key path (the
+  // Python sink uses the process-wide key cache).
   Value key_value() {
     const unsigned char* start = m_p + 1;
     const unsigned char* q = find_string_special(start, m_end);
@@ -534,8 +536,9 @@ private:
       }
       return m_sink.float_value(d);
     }
-    // Integers of up to 18 digits fit in int64; longer ones take the bigint path.
-    // 1 to 18 digits always fit in int64, so the value scanned above is used directly.
+    // Integers of up to 18 digits fit in int64; longer ones take the bigint
+    // path. 1 to 18 digits always fit in int64, so the value scanned above is
+    // used directly.
     if (ndigits >= 1 && ndigits <= 18) {
       bool neg = tok[0] == '-';
       int64_t v = int64_t(value);

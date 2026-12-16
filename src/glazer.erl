@@ -60,7 +60,20 @@ init() ->
       Dir ->
         filename:join(Dir, ?LIBNAME)
     end,
-  erlang:load_nif(SoName, [{null, NullVal}]).
+  Result = erlang:load_nif(SoName, [{null, NullVal}]),
+  install_jason_encoder(),
+  Result.
+
+%% Installs the Jason.Encoder fallback when the Elixir runtime and the Elixir
+%% modules are present. Erlang-only VMs skip it: the install compiles Elixir code.
+install_jason_encoder() ->
+  Mod = 'Elixir.Glazer.JSON.JasonEncoder',
+  case {code:ensure_loaded('Elixir.Code'), code:ensure_loaded(Mod)} of
+    {{module, _}, {module, _}} ->
+      Mod:'enabled?'() andalso Mod:install();
+    _ ->
+      ok
+  end.
 
 -doc false.
 json_try_decode(_Input) ->

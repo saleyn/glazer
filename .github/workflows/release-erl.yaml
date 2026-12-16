@@ -121,7 +121,7 @@ jobs:
           retention-days: 7
 
   detect:
-    name: Detect latest hex.pm release
+    name: Resolve release version
     runs-on: ubuntu-latest
     needs: [build-nifs]
     # Only a successful build of a push to main may release. Build runs for

@@ -14,7 +14,7 @@
 #include <cstring>
 
 #include "direct_parser.hpp"
-#include "simd_neon.hpp"
+#include "glazer_util.hpp"
 #include "utf8_tight.hpp"
 
 namespace nb = nanobind;
