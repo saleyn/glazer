@@ -18,26 +18,50 @@ application-wide, set the `null` env key in your config:
 config :glazer, null: nil
 ```
 """.
--export([encode_integer/1, decode_integer/1, try_decode_integer/1,
-         compile_path/1, find/2, info/0]).
+-export([
+  encode_integer/1, decode_integer/1, try_decode_integer/1,
+  compile_path/1, find/2, info/0
+]).
 
 -type path_step() :: {field, binary()} | iterate | {index, integer()}.
 -type path()      :: [path_step()].
 
 -export_type([path/0]).
--export([json_try_decode/1, json_try_decode/2,
-         yaml_try_decode/1, yaml_try_decode/2, yaml_encode/1, yaml_encode/2,
-         csv_try_decode/1, csv_try_decode/2, csv_encode/1, csv_encode/2,
-         json_try_encode/2,
-         json_encode/1, json_encode/2, json_encode_ndjson/1, json_encode_ndjson/2,
-         json_minify/1, json_prettify/1,
-         json_query/2, json_query/3, json_scan/1, json_scan/2,
-         compile_schema/1, compile_schema/2, schema_validate/2, schema_validate/3,
-         schema_validate_json/2,
-         schema_validate_term/2, schema_validate_term/3,
-         format_error/2, is_internal_fault/1]).
+-export([
+  json_try_decode/1, json_try_decode/2,
+  yaml_try_decode/1, yaml_try_decode/2, yaml_encode/1, yaml_encode/2,
+  csv_try_decode/1, csv_try_decode/2, csv_encode/1, csv_encode/2,
+  json_try_encode/2,
+  json_encode/1, json_encode/2, json_encode_ndjson/1, json_encode_ndjson/2,
+  json_minify/1, json_prettify/1,
+  json_query/2, json_query/3, json_scan/1, json_scan/2,
+  compile_schema/1, compile_schema/2, schema_validate/2, schema_validate/3,
+  schema_validate_json/2,
+  schema_validate_term/2, schema_validate_term/3,
+  format_error/2, is_internal_fault/1
+]).
 
 -on_load(init/0).
+
+-nifs([
+  {json_try_decode,      1}, {json_try_decode,      2},
+  {yaml_try_decode,      1}, {yaml_try_decode,      2},
+  {yaml_encode,          1}, {yaml_encode,          2},
+  {csv_try_decode,       1}, {csv_try_decode,       2},
+  {csv_encode,           1}, {csv_encode,           2},
+  {json_encode,          1}, {json_encode,          2},
+  {json_try_encode,      2},
+  {json_encode_ndjson,   1}, {json_encode_ndjson,   2},
+  {json_minify,          1}, {json_prettify,        1},
+  {json_query,           2}, {json_query,           3},
+  {json_scan,            1}, {json_scan,            2},
+  {compile_schema,       1}, {compile_schema,       2},
+  {schema_validate,      2}, {schema_validate,      3},
+  {schema_validate_json, 2},
+  {schema_validate_term, 2}, {schema_validate_term, 3},
+  {encode_integer,       1}, {try_decode_integer,   1},
+  {nif_compile_path,     1}, {nif_info,             0}
+]).
 
 -define(LIBNAME, glazer).
 -define(NOT_LOADED_ERROR,
