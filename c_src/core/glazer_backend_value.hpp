@@ -474,8 +474,22 @@ inline int compare_numbers(const ValueTerm& a, const ValueTerm& b)
   return x < y ? -1 : (x > y ? 1 : 0);
 }
 
+// Binaries compare bytewise, then by length. Map keys are mostly binaries,
+// so this is checked before the general rank dispatch.
+inline int compare_binaries(const ValueBinary& x, const ValueBinary& y)
+{
+  size_t n = std::min(x.len, y.len);
+  int c = std::memcmp(x.buf->data() + x.off, y.buf->data() + y.off, n);
+  if (c != 0)
+    return c < 0 ? -1 : 1;
+  return x.len == y.len ? 0 : (x.len < y.len ? -1 : 1);
+}
+
 inline int compare_terms(const ValueTerm& a, const ValueTerm& b)
 {
+  const ValueBinary* x, *y;
+  if ((x = as_binary(a)) && (y = as_binary(b)))
+    return compare_binaries(*x, *y);
   int ra = term_rank(a), rb = term_rank(b);
   if (ra != rb)
     return ra < rb ? -1 : 1;
@@ -509,8 +523,8 @@ inline int compare_terms(const ValueTerm& a, const ValueTerm& b)
       return 0;
     }
     case 4: {
-      const ValueTerm* x = &a;
-      const ValueTerm* y = &b;
+      const auto* x = &a;
+      const auto* y = &b;
       while (as_cons(*x) && as_cons(*y)) {
         if (int c = compare_terms(as_cons(*x)->head, as_cons(*y)->head))
           return c;
@@ -522,15 +536,7 @@ inline int compare_terms(const ValueTerm& a, const ValueTerm& b)
         return 0;
       return ex ? -1 : 1;
     }
-    case 5: {
-      auto* x = as_binary(a);
-      auto* y = as_binary(b);
-      size_t n = std::min(x->len, y->len);
-      int c = std::memcmp(x->buf->data() + x->off, y->buf->data() + y->off, n);
-      if (c != 0)
-        return c < 0 ? -1 : 1;
-      return x->len == y->len ? 0 : (x->len < y->len ? -1 : 1);
-    }
+    case 5: return compare_binaries(*as_binary(a), *as_binary(b));
     default: return 0;
   }
 }
@@ -1509,13 +1515,28 @@ static inline Term am_enomem() {
     m->entries.reserve(n);
     for (size_t i = 0; i < n; ++i)
       m->entries.emplace_back(keys[i], vals[i]);
-    std::sort(m->entries.begin(), m->entries.end(),
-              [](const auto& a, const auto& b) {
-                return compare_terms(a.first, b.first) < 0;
-              });
-    for (size_t i = 1; i < n; ++i)
-      if (compare_terms(m->entries[i - 1].first, m->entries[i].first) == 0)
+    // The decoder usually presorts the keys, so check order before sorting.
+    // Sorting moves every pair through std::variant, which is costly. An equal
+    // adjacent pair is a duplicate, wherever the sort would have put it.
+    bool sorted = true;
+    for (size_t i = 1; i < n; ++i) {
+      int c = compare_terms(m->entries[i - 1].first, m->entries[i].first);
+      if (c == 0)
         return false;
+      if (c > 0) {
+        sorted = false;
+        break;
+      }
+    }
+    if (!sorted) {
+      std::sort(m->entries.begin(), m->entries.end(),
+                [](const auto& a, const auto& b) {
+                  return compare_terms(a.first, b.first) < 0;
+                });
+      for (size_t i = 1; i < n; ++i)
+        if (compare_terms(m->entries[i - 1].first, m->entries[i].first) == 0)
+          return false;
+    }
     out->v = std::move(m);
     return true;
   }
