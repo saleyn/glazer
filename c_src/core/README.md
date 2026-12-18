@@ -210,8 +210,10 @@ list. A host writes its own equivalent that fills the struct fields.
 
 1. Choose the `Term` representation. Scalars inline, compound values in nodes.
    If a term owns memory, make it copyable with the right reference counting.
-   The value backend uses `std::shared_ptr` nodes. That makes copies cheap and
-   means `Env` is only a token.
+   The value backend uses `intrusive_ptr` nodes, with a non-atomic count by
+   default (`PlainCount`). That makes copies cheap and means `Env` is only a
+   token. The count is not thread-safe, so a term must not be copied or
+   destroyed on two threads. Use `AtomicCount` if that ever changes.
 2. Implement every name in the contract. The compiler reports the missing ones
    when you instantiate a decoder, so start with `JSONDecoderT` and
    `JSONEncoderT`, then add YAML, CSV and schema.
