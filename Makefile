@@ -55,46 +55,48 @@ help:
 	@echo "Usage: make [target] [VAR=value ...]"
 	@echo
 	@echo "Build targets:"
-	@echo "  all            Build NIF and compile Erlang (default)"
-	@echo "  nif            Build only the C NIF shared library"
-	@echo "  compile        Build NIF + run rebar3 compile"
-	@echo "  release        Build NIF + run rebar3 as prod compile"
-	@echo "  optimize       PGO build: instrument → benchmark → rebuild (fastest binary)"
-	@echo "  clean          Remove build artifacts"
-	@echo "  distclean      Remove all generated files including deps"
+	@echo "  all                   Build NIF and compile Erlang (default)"
+	@echo "  nif                   Build only the C NIF shared library"
+	@echo "  compile               Build NIF + run rebar3 compile"
+	@echo "  release               Build NIF + run rebar3 as prod compile"
+	@echo "  optimize              PGO build: instrument → benchmark → rebuild (fastest binary)"
+	@echo "  clean                 Remove build artifacts"
+	@echo "  distclean             Remove all generated files including deps"
 	@echo
 	@echo "Development:"
-	@echo "  test           Run eunit test suite"
-	@echo "  cover          Run eunit with coverage analysis and print a summary"
-	@echo "  check          Run xref and dialyzer"
-	@echo "  dialyzer       Run dialyzer"
-	@echo "  memcheck       Build with ASan (-fsanitize=address) and run eunit (leak=1 adds LSan)"
-	@echo "  benchmark      Run benchmarks via mix bench"
-	@echo "  benchmark-sv   Benchmark schema validation against other Elixir JSON Schema libraries"
-	@echo "  deps           Fetch mix dependencies"
-	@echo "  doc            Generate documentation"
-	@echo "  info           Target library metadata"
-	@echo "  idna-tables    Regenerate c_src/core/glazer_idna_tables.hpp from ICU (needs icu-uc)"
+	@echo "  test                    Run eunit test suite"
+	@echo "  cover                   Run eunit with coverage analysis and print a summary"
+	@echo "  check                   Run xref and dialyzer"
+	@echo "  dialyzer                Run dialyzer"
+	@echo "  memcheck                Build with ASan (-fsanitize=address) and run eunit (leak=1 adds LSan)"
+	@echo "  benchmark               Run benchmarks via mix bench"
+	@echo "  benchmark-sv            Benchmark schema validation against other Elixir JSON Schema libraries"
+	@echo "  deps                    Fetch mix dependencies"
+	@echo "  doc                     Generate documentation"
+	@echo "  info                    Target library metadata"
+	@echo "  idna-tables             Regenerate c_src/core/glazer_idna_tables.hpp from ICU (needs icu-uc)"
 	@echo
 	@echo "Publishing:"
-	@echo "  bump-version   Increment patch version and commit"
-	@echo "  publish        Publish to hex.pm  (pass replace=1 to replace existing)"
-	@echo "  deprecate      Deprecate a hex.pm release  (pass vsn=X.Y.Z)"
-	@echo "  delete-release Delete the GitHub release, its tag and the local tag (pass vsn=X.Y.Z; asks to confirm)"
+	@echo "  bump-version            Increment patch version and commit"
+	@echo "  publish                 Publish to hex.pm  (pass replace=1 to replace existing)"
+	@echo "  deprecate               Deprecate a hex.pm release  (pass vsn=X.Y.Z)"
+	@echo "  delete-release          Delete the GitHub release, its tag and the local tag (pass vsn=X.Y.Z; asks to confirm)"
 	@echo
 	@echo "Variables:"
-	@echo "  ASAN=1         Build with AddressSanitizer (implied by memcheck)"
-	@echo "  leak=1         Enable LeakSanitizer during memcheck (off by default)"
-	@echo "  VERBOSE=1      Show full compiler command lines"
-	@echo "  OPTIMIZE=1     Force the PGO 'optimize' build (same as 'make optimize')"
-	@echo "  OPTIMIZE=0     Never use PGO"
-	@echo "  GLAZER_PGO=1   Use PGO (CI); unset, PGO is used for a prod profile only (MIX_ENV=prod / rebar3 as prod)"
-	@echo "  PRIORITY=N     For bench-* targets: run as 'sudo -E nice -N bash -c make <target>' (nice -20 is highest priority)"
-	@echo "  N=5            For bench-* targets: run benchmark N times and print the minimum of each column (bin/bench-min.awk)"
+	@echo "  ASAN=1                  Build with AddressSanitizer (implied by memcheck)"
+	@echo "  leak=1                  Enable LeakSanitizer during memcheck (off by default)"
+	@echo "  VERBOSE=1               Show full compiler command lines"
+	@echo "  OPTIMIZE=1              Force the PGO 'optimize' build (same as 'make optimize')"
+	@echo "  OPTIMIZE=0              Never use PGO"
+	@echo "  GLAZER_PGO=1            Use PGO (CI); unset, PGO is used for a prod profile only (MIX_ENV=prod / rebar3 as prod)"
+	@echo "  REBUILD=1               Rebuild the NIF from source: reruns the PGO build even if glazer.so is already PGO-optimized (it does not check sources), and skips the precompiled NIF download (implies SKIP_PRECOMPILED_NIF)"
+	@echo "  SKIP_PRECOMPILED_NIF=1  When building as a dependency (REBAR_BARE_COMPILER_OUTPUT_DIR set), build the NIF from source instead of downloading a precompiled one"
+	@echo "  PRIORITY=N              For bench-* targets: run as 'sudo -E nice -N bash -c make <target>' (nice -20 is highest priority)"
+	@echo "  N=5                     For bench-* targets: run benchmark N times and print the minimum of each column (bin/bench-min.awk)"
 	@echo
 	@echo "Examples:"
-	@echo "  PRIORITY=-20 N=2 OPTIMIZE=1 TOP=2 make bench-json            # run JSON benchmark twice with PGO and high priority"
-	@echo "  SKIP_PRECOMPILED_NIF=1 OPTIMIZE=1 TOP=3 make -j4 bench-json  # run JSON benchmark with PGO rebuilt locally"
+	@echo "  PRIORITY=-20 N=2 OPTIMIZE=1 TOP=2 make bench-json  # run JSON benchmark twice with PGO and high priority"
+	@echo "  REBUILD=1 OPTIMIZE=1 TOP=3 make -j4 bench-json  	  # rebuild the NIF with PGO, then run JSON benchmark"
 
 compile: deps
 	@$(REBAR) as $(MIX_ENV) $@
@@ -108,7 +110,7 @@ info:
 nif:
 	@if [ -n "$(SKIP_NIF_RECOMPILE)" ]; then \
 	  echo "===> Skipping NIF compile"; \
-	elif [ -n "$(REBAR_BARE_COMPILER_OUTPUT_DIR)" ] && [ -z "$(SKIP_PRECOMPILED_NIF)" ]; then \
+	elif [ -n "$(REBAR_BARE_COMPILER_OUTPUT_DIR)" ] && [ -z "$(SKIP_PRECOMPILED_NIF)$(REBUILD)" ]; then \
 	  echo "===> Building as dependency, attempting to use precompiled NIF"; \
 	  if bin/download-precompiled-nifs.sh "" "$(PRIV_DIR)" ; then \
 	    echo "===> Using precompiled NIF"; \
@@ -117,8 +119,8 @@ nif:
 	    $(MAKE) $(PARALLEL) $(if $(VERBOSE),,-s) -C c_src OPTIMIZE=$(OPTIMIZE) PRIV_DIR=$(PRIV_DIR) compile; \
 	  fi; \
 	else \
-	  if [ -n "$(REBAR_BARE_COMPILER_OUTPUT_DIR)" ] && [ -n "$(SKIP_PRECOMPILED_NIF)" ]; then \
-	    echo "===> Skipping precompiled NIF (SKIP_PRECOMPILED_NIF set), building from source"; \
+	  if [ -n "$(REBAR_BARE_COMPILER_OUTPUT_DIR)" ] && [ -n "$(SKIP_PRECOMPILED_NIF)$(REBUILD)" ]; then \
+	    echo "===> Skipping precompiled NIF (SKIP_PRECOMPILED_NIF or REBUILD set), building from source"; \
 	  elif [ -z "$(REBAR_BARE_COMPILER_OUTPUT_DIR)" ]; then \
 	    echo "===> Building standalone/development, checking for NIF source code changes"; \
 	  fi; \
