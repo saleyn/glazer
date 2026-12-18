@@ -27,15 +27,16 @@
 #pragma once
 
 #include <algorithm>
+#include <atomic>
 #include <climits>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <unordered_set>
 #include <utility>
 #include <variant>
@@ -44,6 +45,110 @@
 #include "glazer_backend.hpp"
 
 namespace glz {
+
+//-----------------------------------------------------------------------------
+// Intrusive reference counting
+//-----------------------------------------------------------------------------
+
+// Reference-count policies. PlainCount is the default: the value backend is
+// single-threaded, so a term must not be copied or destroyed on two threads.
+// AtomicCount makes the count safe to share across threads, at the cost of an
+// atomic read-modify-write on every copy and destroy.
+struct PlainCount {
+  using Type = uint32_t;
+
+  static void inc(Type& c)        { ++c;             }
+  static bool dec(Type& c)        { return --c == 0; }
+  static Type load(const Type& c) { return c;        }
+};
+
+struct AtomicCount {
+  using Type = std::atomic<uint32_t>;
+
+  static void inc(Type& c) { c.fetch_add(1, std::memory_order_relaxed); }
+
+  static bool dec(Type& c) { return c.fetch_sub(1, std::memory_order_acq_rel) == 1; }
+
+  static uint32_t load(const Type& c) { return c.load(std::memory_order_acquire); }
+};
+
+// The count is stored in the node next to the value, so a handle is one
+// pointer. Unlike std::shared_ptr, there is no separate control block.
+template <class T, class Count>
+struct IntrusiveNode {
+  mutable typename Count::Type rc{};
+  T value;
+
+  template <class... A>
+  explicit IntrusiveNode(A&&... a) : value(std::forward<A>(a)...) {}
+};
+
+template <class T, class Count = PlainCount>
+class intrusive_ptr {
+public:
+  using Node = IntrusiveNode<std::remove_const_t<T>, Count>;
+
+  intrusive_ptr() = default;
+
+  intrusive_ptr(const intrusive_ptr& o) : m_n(o.m_n) { acquire(); }
+
+  intrusive_ptr(intrusive_ptr&& o) noexcept
+    : m_n(std::exchange(o.m_n, nullptr))
+  {}
+
+  template <class U, class = std::enable_if_t<std::is_convertible_v<U*, T*>>>
+  intrusive_ptr(const intrusive_ptr<U, Count>& o) : m_n(o.node())
+  {
+    acquire();
+  }
+
+  // Takes a new reference to n, which must have been allocated with new.
+  explicit intrusive_ptr(Node* n) : m_n(n) { acquire(); }
+
+  intrusive_ptr& operator=(intrusive_ptr o) noexcept
+  {
+    std::swap(m_n, o.m_n);
+    return *this;
+  }
+
+  ~intrusive_ptr() { release(); }
+
+  T*       get()           const { return m_n ? &m_n->value : nullptr; }
+  T*       operator->()    const { return get();          }
+  T&       operator*()     const { return m_n->value;     }
+  explicit operator bool() const { return m_n != nullptr; }
+  Node*    node()          const { return m_n;            }
+
+  uint32_t use_count()     const { return m_n ? Count::load(m_n->rc) : 0; }
+
+  void reset()
+  {
+    release();
+    m_n = nullptr;
+  }
+
+private:
+  void acquire()
+  {
+    if (m_n)
+      Count::inc(m_n->rc);
+  }
+
+  void release()
+  {
+    if (m_n && Count::dec(m_n->rc))
+      delete m_n;
+  }
+
+  Node* m_n = nullptr;
+};
+
+template <class T, class Count = PlainCount, class... A>
+intrusive_ptr<T, Count> make_intrusive(A&&... a)
+{
+  using Node = typename intrusive_ptr<T, Count>::Node;
+  return intrusive_ptr<T, Count>(new Node(std::forward<A>(a)...));
+}
 
 //-----------------------------------------------------------------------------
 // Term representation
@@ -69,9 +174,9 @@ struct ValueNil {};
 
 // A binary or sub-binary: a window onto a shared buffer.
 struct ValueBinary {
-  std::shared_ptr<std::vector<uint8_t>> buf;
-  size_t                                off;
-  size_t                                len;
+  intrusive_ptr<std::vector<uint8_t>> buf;
+  size_t                              off;
+  size_t                              len;
 };
 
 struct ValueCons;
@@ -79,16 +184,16 @@ struct ValueTuple;
 struct ValueMap;
 
 using ValueVariant = std::variant<
-    std::monostate,                       // none
-    int64_t,                              // integer in int64 range
-    std::shared_ptr<const ValueBig>,      // integer outside int64 range
-    double,                               // float
-    ValueAtom,                            // atom
-    ValueBinary,                          // binary
-    ValueNil,                             // []
-    std::shared_ptr<const ValueCons>,     // list cell
-    std::shared_ptr<const ValueTuple>,    // tuple
-    std::shared_ptr<ValueMap>>;           // map (updated in place when unshared)
+    std::monostate,                     // none
+    int64_t,                            // integer in int64 range
+    intrusive_ptr<const ValueBig>,      // integer outside int64 range
+    double,                             // float
+    ValueAtom,                          // atom
+    ValueBinary,                        // binary
+    ValueNil,                           // []
+    intrusive_ptr<const ValueCons>,     // list cell
+    intrusive_ptr<const ValueTuple>,    // tuple
+    intrusive_ptr<ValueMap>>;           // map (updated in place when unshared)
 
 struct ValueTerm {
   ValueVariant v;
@@ -115,9 +220,9 @@ struct ValueMap {
 
 // Byte view of a binary. `keep` holds the buffer alive while the view is used.
 struct ValueBytes {
-  const uint8_t*                        data = nullptr;
-  size_t                                size = 0;
-  std::shared_ptr<std::vector<uint8_t>> keep;
+  const uint8_t*                      data = nullptr;
+  size_t                              size = 0;
+  intrusive_ptr<std::vector<uint8_t>> keep;
 };
 
 //-----------------------------------------------------------------------------
@@ -162,25 +267,25 @@ inline ValueTerm atom_term(std::string_view name)
 
 inline const ValueCons* as_cons(const ValueTerm& t)
 {
-  auto* p = std::get_if<std::shared_ptr<const ValueCons>>(&t.v);
+  auto* p = std::get_if<intrusive_ptr<const ValueCons>>(&t.v);
   return p ? p->get() : nullptr;
 }
 
 inline const ValueTuple* as_tuple(const ValueTerm& t)
 {
-  auto* p = std::get_if<std::shared_ptr<const ValueTuple>>(&t.v);
+  auto* p = std::get_if<intrusive_ptr<const ValueTuple>>(&t.v);
   return p ? p->get() : nullptr;
 }
 
 inline const ValueMap* as_map(const ValueTerm& t)
 {
-  auto* p = std::get_if<std::shared_ptr<ValueMap>>(&t.v);
+  auto* p = std::get_if<intrusive_ptr<ValueMap>>(&t.v);
   return p ? p->get() : nullptr;
 }
 
 inline const ValueBig* as_big(const ValueTerm& t)
 {
-  auto* p = std::get_if<std::shared_ptr<const ValueBig>>(&t.v);
+  auto* p = std::get_if<intrusive_ptr<const ValueBig>>(&t.v);
   return p ? p->get() : nullptr;
 }
 
@@ -221,7 +326,7 @@ inline ValueTerm make_integer(bool negative, std::vector<uint32_t> mag)
   }
   if (mag.empty())
     negative = false;
-  t.v = std::make_shared<const ValueBig>(ValueBig{negative, std::move(mag)});
+  t.v = make_intrusive<const ValueBig>(ValueBig{negative, std::move(mag)});
   return t;
 }
 
@@ -470,7 +575,7 @@ class ValueMapIter {
 public:
   static std::optional<ValueMapIter> create(ValueEnv*, const ValueTerm& map)
   {
-    auto* p = std::get_if<std::shared_ptr<ValueMap>>(&map.v);
+    auto* p = std::get_if<intrusive_ptr<ValueMap>>(&map.v);
     if (!p)
       return std::nullopt;
     ValueMapIter it;
@@ -490,7 +595,7 @@ public:
   void next() { ++m_i; }
 
 private:
-  std::shared_ptr<const ValueMap> m_map;
+  intrusive_ptr<const ValueMap> m_map;
   size_t                          m_i = 0;
 };
 
@@ -1236,7 +1341,7 @@ static inline Term am_enomem() {
   static inline Term make_list_cell(Env*, Term head, Term tail)
   {
     Term t;
-    t.v = std::make_shared<const ValueCons>(
+    t.v = make_intrusive<const ValueCons>(
         ValueCons{std::move(head), std::move(tail)});
     return t;
   }
@@ -1267,7 +1372,7 @@ static inline Term am_enomem() {
   static inline Term make_tuple_from_array(Env*, const Term* elems, size_t n)
   {
     Term t;
-    t.v = std::make_shared<const ValueTuple>(
+    t.v = make_intrusive<const ValueTuple>(
         ValueTuple{std::vector<Term>(elems, elems + n)});
     return t;
   }
@@ -1277,7 +1382,7 @@ static inline Term am_enomem() {
   static inline Term make_tuple_owned(std::vector<Term> elems)
   {
     Term t;
-    t.v = std::make_shared<const ValueTuple>(ValueTuple{std::move(elems)});
+    t.v = make_intrusive<const ValueTuple>(ValueTuple{std::move(elems)});
     return t;
   }
 
@@ -1337,7 +1442,7 @@ static inline Term am_enomem() {
   static inline Term make_new_map(Env*)
   {
     Term t;
-    t.v = std::make_shared<ValueMap>();
+    t.v = make_intrusive<ValueMap>();
     return t;
   }
 
@@ -1351,9 +1456,9 @@ static inline Term am_enomem() {
   {
     if (!as_map(map))
       return false;
-    auto m = std::move(std::get<std::shared_ptr<ValueMap>>(map.v));
+    auto m = std::move(std::get<intrusive_ptr<ValueMap>>(map.v));
     if (m.use_count() > 1)
-      m = std::make_shared<ValueMap>(*m);
+      m = make_intrusive<ValueMap>(*m);
     bool found = false;
     size_t i = map_lower_bound(*m, key, found);
     if (found)
@@ -1371,7 +1476,7 @@ static inline Term am_enomem() {
   static inline Term make_map_last_wins(Env*, const Term* keys,
                                         const Term* vals, size_t n)
   {
-    auto m = std::make_shared<ValueMap>();
+    auto m = make_intrusive<ValueMap>();
     m->entries.reserve(n);
     for (size_t i = 0; i < n; ++i)
       m->entries.emplace_back(keys[i], vals[i]);
@@ -1400,7 +1505,7 @@ static inline Term am_enomem() {
   static inline bool make_map_from_arrays(Env*, const Term* keys,
                                           const Term* vals, size_t n, Term* out)
   {
-    auto m = std::make_shared<ValueMap>();
+    auto m = make_intrusive<ValueMap>();
     m->entries.reserve(n);
     for (size_t i = 0; i < n; ++i)
       m->entries.emplace_back(keys[i], vals[i]);
@@ -1442,7 +1547,7 @@ static inline Term am_enomem() {
   // Allocates a zero-filled binary of `size` bytes. Returns the writable data.
   static inline unsigned char* make_new_binary(Env*, size_t size, Term* out)
   {
-    auto buf = std::make_shared<std::vector<uint8_t>>(size);
+    auto buf = make_intrusive<std::vector<uint8_t>>(size);
     out->v = ValueBinary{buf, 0, size};
     return buf->data();
   }
@@ -1475,7 +1580,7 @@ static inline Term am_enomem() {
     size_t byte_len = mag.size() * 4;
     while (byte_len > 0 && ((mag[(byte_len - 1) / 4] >> (((byte_len - 1) % 4) * 8)) & 0xFF) == 0)
       --byte_len;
-    auto out = std::make_shared<std::vector<uint8_t>>();
+    auto out = make_intrusive<std::vector<uint8_t>>();
     out->push_back(ETF_VERSION);
     out->push_back(ETF_SMALL_BIG);
     out->push_back(static_cast<uint8_t>(byte_len));
