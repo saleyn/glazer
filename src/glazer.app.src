@@ -1,15 +1,13 @@
-{application, glazer,
- [{description, "Erlang and Elixir NIF library for JSON, YAML and CSV, with JSON Schema 2020-12 validation"},
-  {vsn, "1.4.1"},
-  {registered, []},
-  {applications, [kernel, stdlib]},
-  {modules,  [glazer]},
-  {licenses, ["MIT"]},
-  {links,    [{"GitHub", "https://github.com/saleyn/glazer"}]},
-  {files,    [
-    "src", "bin", "c_src", "lib", "test", "Makefile",
-    "rebar.config", "rebar.lock",
-    "mix.exs", "mix.lock",
-    "README.md", "LICENSE", "assets"
-  ]}
- ]}.
+{application, glazer, [
+  {description, "Erlang and Elixir NIF library for JSON, YAML and CSV, with JSON Schema 2020-12 validation"},
+  {vsn,         "1.4.2"},
+  {registered,  []},
+  {applications,[kernel, stdlib]},
+  {modules,     [glazer]},
+  {licenses,    ["MIT"]},
+  {links,       [{"GitHub", "https://github.com/saleyn/glazer"}]},
+  {build_tools, ["mix", "rebar3"]},
+  {files,       ["src", "bin", "c_src", "lib", "test", "Makefile",
+                 "rebar.config", "rebar.lock", "mix.exs", "mix.lock",
+                 "README.md", "LICENSE", "assets"]}
+]}.

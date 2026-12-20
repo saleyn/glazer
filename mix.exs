@@ -88,13 +88,13 @@ defmodule Glazer.MixProject do
       []
     else
       [
-        {:jiffy,               "~> 2.1",    only: :bench},
-        {:torque,              "~> 0.5",    only: :bench},
-        {:fast_yaml,           "~> 1.0",    only: :bench},
-        {:yaml_rustler,        "~> 0.2",    only: :bench},
-        {:rusty_csv,           "~> 0.4.6",  only: :bench},
-        {:rustler,             "~> 0.38",   only: :bench, override: true, runtime: false},
-        {:rustler_precompiled, "~> 0.9",    only: :bench, override: true},
+        {:jiffy,               "~> 2.1",  only: :bench},
+        {:torque,              "~> 0.5",  only: :bench},
+        {:fast_yaml,           "~> 1.0",  only: :bench},
+        {:yaml_rustler,        "~> 0.2",  only: :bench},
+        {:rusty_csv,           "~> 0.5",  only: :bench},
+        {:rustler,             "~> 0.38", only: :bench, override: true, runtime: false},
+        {:rustler_precompiled, "~> 0.9",  only: :bench, override: true},
       ]
     end
   end

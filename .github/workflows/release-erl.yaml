@@ -15,8 +15,60 @@ env:
   KEEP_RELEASES: 5
 
 jobs:
+  detect-nif-changes:
+    name: Detect NIF changes
+    runs-on: ubuntu-latest
+    outputs:
+      should_build_nifs: ${{ steps.check.outputs.should_build }}
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 0
+
+      - name: Check for c_src changes or version bump
+        id: check
+        run: |
+          # Find the most recent tag (last release)
+          LAST_TAG=$(git describe --tags --abbrev=0 2>/dev/null || echo "")
+
+          if [ -z "$LAST_TAG" ]; then
+            # No previous release, always build
+            echo "should_build=true" >> $GITHUB_OUTPUT
+            echo "No previous release found, building NIFs"
+            exit 0
+          fi
+
+          # Get current and previous version
+          CURRENT_VERSION=$(sed -nE 's/.*\{vsn,\s*"([^"]+)".*/\1/p' src/glazer.app.src | head -n1)
+          PREVIOUS_VERSION=$(git show "$LAST_TAG:src/glazer.app.src" 2>/dev/null | sed -nE 's/.*\{vsn,\s*"([^"]+)".*/\1/p' | head -n1)
+
+          echo "Current version:  $CURRENT_VERSION"
+          echo "Previous version: $PREVIOUS_VERSION"
+
+          # Check if version changed
+          if [ "$CURRENT_VERSION" != "$PREVIOUS_VERSION" ]; then
+            echo "should_build=true" >> $GITHUB_OUTPUT
+            echo "Version changed from $PREVIOUS_VERSION to $CURRENT_VERSION"
+            exit 0
+          fi
+
+          # Check if c_src/ changed since last tag
+          if git diff "$LAST_TAG" HEAD -- c_src/ | grep -q .; then
+            echo "should_build=true" >> $GITHUB_OUTPUT
+            echo "Changes detected in c_src/"
+            exit 0
+          fi
+
+          # No relevant changes
+          echo "should_build=false" >> $GITHUB_OUTPUT
+          echo "No version change or c_src changes, skipping NIF build"
+
   build-nifs:
     name: Build precompiled NIFs
+    needs: detect-nif-changes
+    if: needs.detect-nif-changes.outputs.should_build_nifs == 'true'
     runs-on: ${{ matrix.platform.runner }}
     permissions:
       contents: read
@@ -123,7 +175,7 @@ jobs:
   detect:
     name: Resolve release version
     runs-on: ubuntu-latest
-    needs: [build-nifs]
+    needs: [detect-nif-changes, build-nifs]
     # Only a successful build of a push to main may release. Build runs for
     # pull requests are excluded, so unreviewed code cannot be tagged. A manual
     # run must also start from main: it would otherwise release any branch's commit.
